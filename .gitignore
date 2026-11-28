@@ -64,3 +64,12 @@ google-services.json
 
 # MacOS
 .DS_Store
+
+# ---- 本地真机验证产物（2026-11-28 补充）----
+# kunlun.yaml 是订阅原文，含节点凭据；_server.js 是本地 adb reverse 验证脚本
+/verify-shots/kunlun.yaml
+/verify-shots/_server.js
+
+# 构建产物双保险（build/ 已覆盖产物目录，这里兜住被拷出来的包）
+*.apk
+*.aab
