@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import com.github.kr328.clash.common.Global
+import java.util.UUID
 
 class StatusProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
@@ -62,8 +63,10 @@ class StatusProvider : ContentProvider() {
 
         private const val CLASH_SERVICE_RUNNING_FILE = "service_running.lock"
 
+        @Volatile
         var serviceRunning: Boolean = false
             set(value) {
+                if (!value) loadedProfile = null
                 field = value
 
                 shouldStartClashOnBoot = value
@@ -79,5 +82,9 @@ class StatusProvider : ContentProvider() {
                 }
             }
         var currentProfile: String? = null
+        @Volatile
+        var loadedProfile: UUID? = null
+        var vpnGeneration: Long = 0
+        var vpnRunning: Boolean = false
     }
 }

@@ -168,6 +168,18 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryGroupNames(JNIEnv *env
 }
 
 JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativePreviewProxyGroups(JNIEnv *env, jobject thiz,
+                                                                       jstring path,
+                                                                       jboolean exclude) {
+    TRACE_METHOD();
+
+    scoped_string _path = get_string(path);
+    scoped_string response = previewProxyGroups(_path, (int) exclude);
+
+    return response == NULL ? NULL : new_string(response);
+}
+
+JNIEXPORT jstring JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryGroup(JNIEnv *env, jobject thiz,
                                                                 jstring name, jstring mode) {
     TRACE_METHOD();

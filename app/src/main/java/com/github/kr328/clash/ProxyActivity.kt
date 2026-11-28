@@ -2,10 +2,12 @@ package com.github.kr328.clash
 
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.Clash
-import com.github.kr328.clash.core.model.Proxy
+import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.ProxyDesign
 import com.github.kr328.clash.design.model.ProxyState
+import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.util.withClash
+import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -14,8 +16,15 @@ import kotlinx.coroutines.sync.withPermit
 
 class ProxyActivity : BaseActivity<ProxyDesign>() {
     override suspend fun main() {
+        val profile = withProfile { queryActive()?.uuid?.toString() }
         val mode = withClash { queryOverride(Clash.OverrideSlot.Session).mode }
-        val names = withClash { queryProxyGroupNames(uiStore.proxyExcludeNotSelectable) }
+        val live = profile != null && withClash { isProxyProfileLoaded(profile) }
+        val names = if (profile == null) emptyList() else withClash {
+            if (live)
+                queryProxyGroupNames(uiStore.proxyExcludeNotSelectable)
+            else
+                previewProxyGroupNames(profile, uiStore.proxyExcludeNotSelectable)
+        }
         val states = List(names.size) { ProxyState("?") }
         val unorderedStates = names.indices.map { names[it] to states[it] }.toMap()
         val reloadLock = Semaphore(10)
@@ -24,7 +33,8 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
             this,
             mode,
             names,
-            uiStore
+            uiStore,
+            canTest = live
         )
 
         setContentDesign(design)
@@ -35,16 +45,20 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
             select<Unit> {
                 events.onReceive {
                     when (it) {
-                        Event.ProfileLoaded -> {
-                            val newNames = withClash {
-                                queryProxyGroupNames(uiStore.proxyExcludeNotSelectable)
+                        Event.ActivityStart, Event.ProfileChanged, Event.ProfileLoaded,
+                        Event.ClashStop, Event.ServiceRecreated -> {
+                            val current = withProfile { queryActive()?.uuid?.toString() }
+                            val loaded = current != null && withClash { isProxyProfileLoaded(current) }
+                            val groupNamesChanged = loaded && withClash {
+                                queryProxyGroupNames(uiStore.proxyExcludeNotSelectable) != names
                             }
-
-                            if (newNames != names) {
-                                startActivity(ProxyActivity::class.intent)
-
-                                finish()
+                            if (current != profile || loaded != live || groupNamesChanged ||
+                                (it == Event.ProfileChanged && !live)) {
+                                reopen()
+                                return@onReceive
                             }
+                            if (it == Event.ProfileLoaded)
+                                design.requests.trySend(ProxyDesign.Request.ReloadAll)
                         }
                         else -> Unit
                     }
@@ -52,9 +66,8 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
                 design.requests.onReceive {
                     when (it) {
                         ProxyDesign.Request.ReLaunch -> {
-                            startActivity(ProxyActivity::class.intent)
-
-                            finish()
+                            reopen()
+                            return@onReceive
                         }
                         ProxyDesign.Request.ReloadAll -> {
                             names.indices.forEach { idx ->
@@ -62,10 +75,15 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
                             }
                         }
                         is ProxyDesign.Request.Reload -> {
+                            if (profile == null)
+                                return@onReceive
                             launch {
                                 val group = reloadLock.withPermit {
                                     withClash {
-                                        queryProxyGroup(names[it.index], uiStore.proxySort)
+                                        if (live)
+                                            queryProxyGroup(names[it.index], uiStore.proxySort)
+                                        else
+                                            previewProxyGroup(profile, names[it.index], uiStore.proxySort)
                                     }
                                 }
                                 val state = states[it.index]
@@ -82,15 +100,19 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
                             }
                         }
                         is ProxyDesign.Request.Select -> {
-                            withClash {
-                                patchSelector(names[it.index], it.name)
-
+                            if (profile != null && withClash {
+                                    selectProfileProxy(profile, names[it.index], it.name)
+                                }) {
                                 states[it.index].now = it.name
+                                design.requestRedrawVisible()
+                            } else {
+                                design.showToast(R.string.not_selected_proxy, ToastDuration.Short)
+                                design.requests.trySend(ProxyDesign.Request.Reload(it.index))
                             }
-
-                            design.requestRedrawVisible()
                         }
                         is ProxyDesign.Request.UrlTest -> {
+                            if (!live)
+                                return@onReceive
                             launch {
                                 withClash {
                                     healthCheck(names[it.index])
@@ -114,5 +136,10 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
                 }
             }
         }
+    }
+
+    private fun reopen() {
+        startActivity(ProxyActivity::class.intent)
+        finish()
     }
 }

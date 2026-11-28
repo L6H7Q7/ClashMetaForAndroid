@@ -8,6 +8,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -117,6 +118,17 @@ object Clash {
         return Bridge.nativeQueryGroup(name, sort.name)
             ?.let { Json.Default.decodeFromString(ProxyGroup.serializer(), it) }
             ?: ProxyGroup("Unknown", emptyList(), "")
+    }
+
+    @Serializable
+    private data class PreviewGroup(val name: String, val group: ProxyGroup)
+
+    fun previewProxyGroups(path: File, excludeNotSelectable: Boolean): Map<String, ProxyGroup> {
+        val json = Bridge.nativePreviewProxyGroups(path.absolutePath, excludeNotSelectable)
+            ?: return emptyMap()
+
+        return Json.decodeFromString(ListSerializer(PreviewGroup.serializer()), json)
+            .associate { it.name to it.group }
     }
 
     fun healthCheck(name: String): CompletableDeferred<Unit> {

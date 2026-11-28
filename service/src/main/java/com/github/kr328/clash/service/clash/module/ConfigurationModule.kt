@@ -12,6 +12,8 @@ import com.github.kr328.clash.service.util.importedDir
 import com.github.kr328.clash.service.util.sendProfileLoaded
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.*
 
 class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadException>(service) {
@@ -77,13 +79,17 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
                     }
                 }
 
-                Clash.load(service.importedDir.resolve(active.uuid.toString())).await()
+                selectionLock.withLock {
+                    StatusProvider.loadedProfile = null
+                    Clash.load(service.importedDir.resolve(active.uuid.toString())).await()
 
-                val remove = SelectionDao().querySelections(active.uuid)
-                    .filterNot { Clash.patchSelector(it.proxy, it.selected) }
-                    .map { it.proxy }
+                    val remove = SelectionDao().querySelections(active.uuid)
+                        .filterNot { Clash.patchSelector(it.proxy, it.selected) }
+                        .map { it.proxy }
 
-                SelectionDao().removeSelections(active.uuid, remove)
+                    SelectionDao().removeSelections(active.uuid, remove)
+                    StatusProvider.loadedProfile = active.uuid
+                }
 
                 StatusProvider.currentProfile = active.name
 
@@ -94,5 +100,9 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
                 return enqueueEvent(LoadException(e.message ?: "Unknown"))
             }
         }
+    }
+
+    companion object {
+        internal val selectionLock = Mutex()
     }
 }

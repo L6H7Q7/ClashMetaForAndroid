@@ -41,9 +41,15 @@ class ExternalControlActivity : Activity(), CoroutineScope by MainScope() {
                         }
                         val name = uri.getQueryParameter("name") ?: getString(R.string.new_profile)
 
-                        val parsedInterval = uri.getQueryParameter("update-interval")?.toLongOrNull() ?: 0L
-                        val updateInterval = if (parsedInterval > 0) parsedInterval.coerceAtLeast(15L) else 0L
-                        val intervalMs = java.util.concurrent.TimeUnit.MINUTES.toMillis(updateInterval)
+                        val parsedInterval = uri.getQueryParameter("update-interval")?.toLongOrNull()
+                        val intervalMs = if (parsedInterval != null) {
+                            val minutes = if (parsedInterval > 0) parsedInterval.coerceAtLeast(15L) else 0L
+                            java.util.concurrent.TimeUnit.MINUTES.toMillis(minutes)
+                        } else if (type == Profile.Type.Url) {
+                            Profile.DEFAULT_UPDATE_INTERVAL
+                        } else {
+                            0L
+                        }
 
                         create(type, name).also {
                             patch(it, name, url, intervalMs, null)

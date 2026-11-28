@@ -260,7 +260,7 @@
     <!-- Ưu tiên khu vực: tạo nhóm chỉ chứa nút thật của khu vực đã chọn khi tải cấu hình -->
     <string name="region_preference">Ưu tiên khu vực</string>
     <string name="region_category">Khu vực ưu tiên</string>
-    <string name="region_preference_tips"><![CDATA[Khi tải cấu hình, một nhóm <strong>🌏 Ưu tiên khu vực</strong> sẽ được tạo chỉ gồm các nút thật của khu vực đã chọn và tự động chọn nút nhanh nhất. Nếu không chọn khu vực nào, các nhóm gốc được giữ nguyên.]]></string>
+    <string name="region_preference_tips">Các khu vực được thử theo thứ tự bật. Tuyến mặc định dùng nút nhanh nhất trong khu vực đầu tiên có nút khả dụng. Tắt rồi bật lại để chuyển khu vực đó xuống cuối danh sách.</string>
     <string name="region_hong_kong">Hồng Kông</string>
     <string name="region_taiwan">Đài Loan</string>
     <string name="region_japan">Nhật Bản</string>

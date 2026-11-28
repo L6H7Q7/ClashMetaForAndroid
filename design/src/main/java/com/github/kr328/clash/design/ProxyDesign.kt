@@ -27,6 +27,7 @@ class ProxyDesign(
     overrideMode: TunnelState.Mode?,
     groupNames: List<String>,
     uiStore: UiStore,
+    private val canTest: Boolean = true,
 ) : Design<ProxyDesign.Request>(context) {
     sealed class Request {
         object ReloadAll : Request()
@@ -141,6 +142,7 @@ class ProxyDesign(
             TabLayoutMediator(binding.tabLayoutView, binding.pagesView) { tab, index ->
                 tab.text = groupNames[index]
             }.attach()
+            updateUrlTestButtonStatus()
 
             val initialPosition = groupNames.indexOf(uiStore.proxyLastGroup)
 
@@ -160,6 +162,12 @@ class ProxyDesign(
     }
 
     private fun updateUrlTestButtonStatus() {
+        if (!canTest) {
+            binding.urlTestView.visibility = View.GONE
+            binding.urlTestProgressView.visibility = View.GONE
+            binding.urlTestFloatView.hide()
+            return
+        }
         if (verticalBottomScrolled || horizontalScrolling || urlTesting) {
             binding.urlTestFloatView.hide()
         } else {

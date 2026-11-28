@@ -3,6 +3,8 @@ package com.github.kr328.clash.design
 import android.content.Context
 import android.view.View
 import com.github.kr328.clash.design.databinding.DesignSettingsRegionBinding
+import com.github.kr328.clash.design.preference.OnChangedListener
+import com.github.kr328.clash.design.preference.SwitchPreference
 import com.github.kr328.clash.design.preference.category
 import com.github.kr328.clash.design.preference.preferenceScreen
 import com.github.kr328.clash.design.preference.switch
@@ -12,6 +14,7 @@ import com.github.kr328.clash.design.util.bindAppBarElevation
 import com.github.kr328.clash.design.util.layoutInflater
 import com.github.kr328.clash.design.util.root
 import com.github.kr328.clash.service.store.ServiceStore
+import kotlinx.coroutines.Dispatchers
 import kotlin.reflect.KMutableProperty0
 
 /**
@@ -28,7 +31,7 @@ import kotlin.reflect.KMutableProperty0
 class RegionSettingsDesign(context: Context) : Design<Unit>(context) {
     /**
      * 与 Go 侧 knownRegions 一一对应的 11 个地区。
-     * 枚举声明顺序即界面显示顺序，也是存进 region-filter 的排列顺序。
+     * 枚举声明顺序只用于展示开关，勾选顺序单独保存。
      */
     enum class Region(val key: String, val titleRes: Int) {
         HongKong("香港", R.string.region_hong_kong),
@@ -41,10 +44,19 @@ class RegionSettingsDesign(context: Context) : Design<Unit>(context) {
         Germany("德国", R.string.region_germany),
         France("法国", R.string.region_france),
         Netherlands("荷兰", R.string.region_netherlands),
-        Thailand("泰国", R.string.region_thailand),
+        Thailand("泰国", R.string.region_thailand);
+
+        companion object {
+            internal fun selectedFrom(filter: String): List<Region> {
+                return filter.split(',')
+                    .mapNotNull { field -> entries.firstOrNull { it.key == field.trim() } }
+                    .distinct()
+            }
+        }
     }
 
     private val store = ServiceStore(context)
+    private val switches = mutableMapOf<Region, SwitchPreference>()
 
     private val binding = DesignSettingsRegionBinding
         .inflate(context.layoutInflater, context.root, false)
@@ -111,14 +123,18 @@ class RegionSettingsDesign(context: Context) : Design<Unit>(context) {
             category(R.string.region_category)
 
             Region.values().forEach { region ->
-                switch(
+                switches[region] = switch(
                     value = propertyOf(region),
                     title = region.titleRes,
-                )
+                    valueDispatcher = Dispatchers.Main.immediate,
+                ) {
+                    listener = OnChangedListener(::updateTitles)
+                }
             }
         }
 
         binding.content.addView(screen.root)
+        updateTitles()
     }
 
     private fun propertyOf(region: Region): KMutableProperty0<Boolean> = when (region) {
@@ -135,30 +151,25 @@ class RegionSettingsDesign(context: Context) : Design<Unit>(context) {
         Region.Thailand -> this::thailand
     }
 
-    /** 解析当前存储的地区集合。空字符串、多余空白与空段都被忽略。 */
-    private fun currentRegions(): Set<String> {
-        return store.regionFilter
-            .split(',')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
+    private fun currentRegions(): List<Region> = Region.selectedFrom(store.regionFilter)
+
+    private fun isSelected(region: Region): Boolean = region in currentRegions()
+
+    private fun updateTitles() {
+        val selected = currentRegions()
+        switches.forEach { (region, preference) ->
+            val position = selected.indexOf(region)
+            val name = context.getString(region.titleRes)
+            preference.title = if (position >= 0) "${position + 1} $name" else name
+        }
     }
 
-    private fun isSelected(region: Region): Boolean = currentRegions().contains(region.key)
-
     private fun setSelected(region: Region, selected: Boolean) {
-        val regions = currentRegions().toMutableSet()
+        val regions = currentRegions()
 
-        if (selected) {
-            regions.add(region.key)
-        } else {
-            regions.remove(region.key)
-        }
-
-        // 按枚举声明顺序重新拼装，保证同样的勾选组合总是产出同样的字符串，
-        // 避免勾选顺序不同导致内核看到无谓的配置变更。
-        store.regionFilter = Region.values()
-            .filter { regions.contains(it.key) }
-            .joinToString(",") { it.key }
+        if (selected == (region in regions))
+            return
+        val updated = if (selected) regions + region else regions - region
+        store.regionFilter = updated.joinToString(",") { it.key }
     }
 }

@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.View
+import android.widget.LinearLayout
 import androidx.annotation.AttrRes
+import androidx.core.view.updateLayoutParams
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.databinding.ComponentLargeActionLabelBinding
 import com.github.kr328.clash.design.util.*
@@ -66,6 +68,20 @@ class LargeActionCard @JvmOverloads constructor(
                 text = getString(R.styleable.LargeActionCard_text)
                 subtext = getString(R.styleable.LargeActionCard_subtext)
                 subtext2 = getString(R.styleable.LargeActionCard_subtext2)
+                if (getBoolean(R.styleable.LargeActionCard_compact, false)) {
+                    val spacing = context.getPixels(R.dimen.main_split_card_content_spacing)
+                    val iconSize = context.getPixels(R.dimen.main_split_card_icon_size)
+                    binding.iconView.updateLayoutParams<LinearLayout.LayoutParams> {
+                        width = iconSize
+                        height = iconSize
+                        marginStart = spacing
+                        marginEnd = spacing
+                    }
+                    binding.textContainer.updateLayoutParams<LinearLayout.LayoutParams> {
+                        marginEnd = spacing
+                    }
+                    binding.textView.maxLines = 2
+                }
             } finally {
                 recycle()
             }

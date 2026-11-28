@@ -4,19 +4,26 @@ import android.content.Context
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.*
+import com.github.kr328.clash.service.clash.module.ConfigurationModule
+import com.github.kr328.clash.service.data.ImportedDao
 import com.github.kr328.clash.service.data.Selection
 import com.github.kr328.clash.service.data.SelectionDao
 import com.github.kr328.clash.service.remote.IClashManager
 import com.github.kr328.clash.service.remote.ILogObserver
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.sendOverrideChanged
+import com.github.kr328.clash.service.util.importedDir
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 
 class ClashManager(private val context: Context) : IClashManager,
     CoroutineScope by CoroutineScope(Dispatchers.IO) {
     private val store = ServiceStore(context)
     private var logReceiver: ReceiveChannel<LogMessage>? = null
+    @Volatile
+    private var preview: Pair<UUID, Map<String, ProxyGroup>>? = null
 
     override fun queryTunnelState(): TunnelState {
         return Clash.queryTunnelState()
@@ -33,6 +40,71 @@ class ClashManager(private val context: Context) : IClashManager,
     override fun queryProxyGroup(name: String, proxySort: ProxySort): ProxyGroup {
         return Clash.queryGroup(name, proxySort)
     }
+
+    override fun isProxyProfileLoaded(profile: String): Boolean {
+        return StatusProvider.serviceRunning && StatusProvider.loadedProfile?.toString() == profile
+    }
+
+    override suspend fun previewProxyGroupNames(
+        profile: String,
+        excludeNotSelectable: Boolean
+    ): List<String> = withContext(Dispatchers.IO) {
+        val uuid = UUID.fromString(profile)
+        if (store.activeProfile != uuid)
+            return@withContext emptyList()
+
+        // Cache all groups so opening another tab does not reparse the profile.
+        val groups = ProfileProcessor.withImportedFiles {
+            Clash.previewProxyGroups(context.importedDir.resolve(profile), false)
+        }
+        preview = uuid to groups
+        groups.filterValues { !excludeNotSelectable || it.type == "Selector" }.keys.toList()
+    }
+
+    override suspend fun previewProxyGroup(
+        profile: String,
+        name: String,
+        proxySort: ProxySort
+    ): ProxyGroup = withContext(Dispatchers.IO) {
+        val uuid = UUID.fromString(profile)
+        val group = preview?.takeIf { it.first == uuid }?.second?.get(name)
+            ?: return@withContext ProxyGroup("Unknown", emptyList(), "")
+        val selected = SelectionDao().querySelections(uuid).firstOrNull { it.proxy == name }?.selected
+
+        val proxies = when (proxySort) {
+            ProxySort.Default -> group.proxies
+            ProxySort.Title -> group.proxies.sortedBy { it.title }
+            ProxySort.Delay -> group.proxies.sortedBy { it.delay }
+        }
+        group.copy(proxies = proxies, now = selected?.takeIf { saved ->
+            proxies.any { it.name == saved }
+        } ?: group.now)
+    }
+
+    override suspend fun selectProfileProxy(profile: String, group: String, name: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val uuid = UUID.fromString(profile)
+            ConfigurationModule.selectionLock.withLock {
+                if (store.activeProfile != uuid || !ImportedDao().exists(uuid))
+                    return@withLock false
+
+                val loaded = isProxyProfileLoaded(profile)
+                val candidates = if (loaded)
+                    Clash.queryGroup(group, ProxySort.Default)
+                else
+                    preview?.takeIf { it.first == uuid }?.second?.get(group)
+
+                if (candidates == null || candidates.type != "Selector" ||
+                    candidates.proxies.none { it.name == name })
+                    return@withLock false
+
+                if (loaded && !Clash.patchSelector(group, name))
+                    return@withLock false
+
+                SelectionDao().setSelected(Selection(uuid, group, name))
+                true
+            }
+        }
 
     override fun queryConfiguration(): UiConfiguration {
         return Clash.queryConfiguration()

@@ -2,11 +2,9 @@ package com.github.kr328.clash.design
 
 import android.content.Context
 import android.view.View
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.PopupMenu
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.core.util.trafficTotal
-import com.github.kr328.clash.design.databinding.DesignAboutBinding
 import com.github.kr328.clash.design.databinding.DesignMainBinding
 import com.github.kr328.clash.design.util.layoutInflater
 import com.github.kr328.clash.design.util.resolveThemedColor
@@ -22,12 +20,11 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
     enum class Request {
         ToggleStatus,
         OpenProxy,
+        OpenRegionPreferences,
         OpenProfiles,
         OpenProviders,
         OpenLogs,
         OpenSettings,
-        OpenHelp,
-        OpenAbout,
     }
 
     private val binding = DesignMainBinding
@@ -35,23 +32,28 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
 
     private var currentMode: TunnelState.Mode = TunnelState.Mode.Rule
 
-    private var proxyGroupName: String? = null
-
     val modeRequests = Channel<TunnelState.Mode>(Channel.UNLIMITED)
 
     override val root: View
         get() = binding.root
 
+    suspend fun setRegionPreference(filter: String) {
+        withContext(Dispatchers.Main) {
+            binding.regionSelection = RegionSettingsDesign.Region.selectedFrom(filter)
+                .mapIndexed { index, region -> "${index + 1} ${context.getString(region.titleRes)}" }
+                .joinToString("、")
+                .ifEmpty { context.getString(R.string.not_selected) }
+        }
+    }
+
     suspend fun setProfileName(name: String?) {
         withContext(Dispatchers.Main) {
-            // 配置卡片第二行：配置名；没选配置时显示「未选择」
             binding.profileName = name?.takeIf { it.isNotBlank() }
-                ?: context.getString(R.string.not_selected)
         }
     }
 
     /**
-     * 订阅用量（来自订阅响应头 subscription-userinfo），渲染在配置卡片第三行。
+     * 订阅用量（来自订阅响应头 subscription-userinfo），显示在代理卡片的配置名下方。
      *
      * @param total 总流量字节数，0 表示订阅未提供
      * @param used 已用流量字节数（upload + download）
@@ -59,7 +61,6 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
      */
     suspend fun setProfileSubscription(total: Long, used: Long, expire: Long) {
         withContext(Dispatchers.Main) {
-            // 订阅没提供用量时传 null，第三行整行隐藏（不留空行）
             binding.profileSubscription = formatSubscription(total, used, expire)
         }
     }
@@ -93,7 +94,9 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
 
     suspend fun setForwarded(value: Long) {
         withContext(Dispatchers.Main) {
-            binding.forwarded = value.trafficTotal()
+            val description = value.trafficTotal()
+            if (binding.forwarded != description)
+                binding.forwarded = description
         }
     }
 
@@ -103,37 +106,17 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
 
             binding.mode = when (mode) {
                 TunnelState.Mode.Direct -> context.getString(R.string.direct_mode)
-                // 全局模式默认出口是 DIRECT，加一句提示避免误判为没连上
-                TunnelState.Mode.Global -> context.getString(R.string.global_mode_hint)
+                TunnelState.Mode.Global -> context.getString(R.string.global_mode)
                 TunnelState.Mode.Rule -> context.getString(R.string.rule_mode)
                 else -> context.getString(R.string.rule_mode)
             }
-
-            applyProxySubtext()
         }
     }
 
-    /** 代理卡片副标题：当前策略组名；Direct 模式下显示「直连（DIRECT）」 */
-    suspend fun setProxyName(name: String?) {
-        withContext(Dispatchers.Main) {
-            proxyGroupName = name
-
-            applyProxySubtext()
-        }
-    }
-
-    /** 运行卡片标题行右侧：递归下钻得到的真实出口节点名 */
+    /** 运行卡片第二行显示当前节点名。 */
     suspend fun setProxyNodeName(name: String?) {
         withContext(Dispatchers.Main) {
             binding.proxyNodeName = name?.takeIf { it.isNotBlank() }
-        }
-    }
-
-    private fun applyProxySubtext() {
-        binding.proxySubtext = when {
-            currentMode == TunnelState.Mode.Direct -> context.getString(R.string.proxy_direct)
-            else -> proxyGroupName?.takeIf { it.isNotBlank() }
-                ?: context.getString(R.string.not_selected_proxy)
         }
     }
 
@@ -173,17 +156,6 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         }
     }
 
-    suspend fun showAbout(versionName: String) {
-        withContext(Dispatchers.Main) {
-            val binding = DesignAboutBinding.inflate(context.layoutInflater).apply {
-                this.versionName = versionName
-            }
-
-            AlertDialog.Builder(context)
-                .setView(binding.root)
-                .show()
-        }
-    }
 
     init {
         binding.self = this
@@ -193,8 +165,6 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
 
         binding.colorClashStarted = context.resolveThemedColor(com.google.android.material.R.attr.colorPrimary)
         binding.colorClashStopped = context.resolveThemedColor(R.attr.colorClashStopped)
-
-        applyProxySubtext()
     }
 
     fun request(request: Request) {

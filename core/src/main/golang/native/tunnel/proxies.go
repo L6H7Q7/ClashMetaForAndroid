@@ -83,18 +83,16 @@ func QueryProxyGroupNames(excludeNotSelectable bool) []string {
 }
 
 func QueryProxyGroup(name string, sortMode SortMode, uiSubtitlePattern *regexp2.Regexp) *ProxyGroup {
-	p := tunnel.Proxies()[name]
+	return DescribeProxyGroup(tunnel.Proxies()[name], sortMode, uiSubtitlePattern)
+}
 
+func DescribeProxyGroup(p C.Proxy, sortMode SortMode, uiSubtitlePattern *regexp2.Regexp) *ProxyGroup {
 	if p == nil {
-		log.Warnln("Query group `%s`: not found", name)
-
 		return nil
 	}
 
 	g, ok := p.Adapter().(outboundgroup.ProxyGroup)
 	if !ok {
-		log.Warnln("Query group `%s`: invalid type %s", name, p.Type().String())
-
 		return nil
 	}
 

@@ -18,13 +18,13 @@
             name="proxyNodeName"
             type="String" />
         <variable
-            name="proxySubtext"
-            type="String" />
-        <variable
             name="profileName"
             type="String" />
         <variable
             name="profileSubscription"
+            type="String" />
+        <variable
+            name="regionSelection"
             type="String" />
         <variable
             name="colorClashStarted"
@@ -100,33 +100,54 @@
                     <requestFocus />
                 </com.github.kr328.clash.design.view.LargeActionCard>
 
-                <com.github.kr328.clash.design.view.LargeActionCard
-                    android:id="@+id/modeCard"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginVertical="@dimen/main_card_margin_vertical"
-                    android:onClick="@{() -> self.showModeMenu()}"
-                    app:icon="@drawable/ic_baseline_swap_vert"
-                    app:subtext="@{mode}"
-                    app:text="@string/mode" />
+                    android:baselineAligned="false"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:orientation="horizontal">
+
+                    <com.github.kr328.clash.design.view.LargeActionCard
+                        android:id="@+id/proxyCard"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="@dimen/main_split_card_gap"
+                        android:layout_weight="1"
+                        android:onClick="@{() -> self.request(Request.OpenProxy)}"
+                        app:compact="true"
+                        app:icon="@drawable/ic_baseline_apps"
+                        app:subtext2="@{profileSubscription}"
+                        app:text="@{profileName != null ? profileName : @string/proxy}" />
+
+                    <com.github.kr328.clash.design.view.LargeActionCard
+                        android:id="@+id/modeCard"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:onClick="@{() -> self.showModeMenu()}"
+                        app:compact="true"
+                        app:icon="@drawable/ic_baseline_swap_vert"
+                        app:text="@{mode != null ? mode : @string/mode}" />
+                </LinearLayout>
 
                 <com.github.kr328.clash.design.view.LargeActionCard
+                    android:id="@+id/regionPreferenceCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginVertical="@dimen/main_card_margin_vertical"
-                    android:onClick="@{() -> self.request(Request.OpenProxy)}"
-                    app:icon="@drawable/ic_baseline_apps"
-                    app:subtext="@{proxySubtext}"
-                    app:text="@string/proxy" />
+                    android:onClick="@{() -> self.request(Request.OpenRegionPreferences)}"
+                    app:icon="@drawable/ic_baseline_public"
+                    app:subtext="@{regionSelection != null ? regionSelection : @string/not_selected}"
+                    app:text="@string/region_preference" />
 
-                <com.github.kr328.clash.design.view.LargeActionCard
+                <com.github.kr328.clash.design.view.LargeActionLabel
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginVertical="@dimen/main_card_margin_vertical"
+                    android:layout_marginVertical="@dimen/main_label_margin_vertical"
                     android:onClick="@{() -> self.request(Request.OpenProfiles)}"
                     app:icon="@drawable/ic_baseline_view_list"
-                    app:subtext="@{profileName}"
-                    app:subtext2="@{profileSubscription}"
                     app:text="@string/profile" />
 
                 <com.github.kr328.clash.design.view.LargeActionLabel
@@ -154,21 +175,6 @@
                     app:icon="@drawable/ic_baseline_settings"
                     app:text="@string/settings" />
 
-                <com.github.kr328.clash.design.view.LargeActionLabel
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginVertical="@dimen/main_label_margin_vertical"
-                    android:onClick="@{() -> self.request(Request.OpenHelp)}"
-                    app:icon="@drawable/ic_baseline_help_center"
-                    app:text="@string/help" />
-
-                <com.github.kr328.clash.design.view.LargeActionLabel
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginVertical="@dimen/main_label_margin_vertical"
-                    android:onClick="@{() -> self.request(Request.OpenAbout)}"
-                    app:icon="@drawable/ic_baseline_info"
-                    app:text="@string/about" />
             </LinearLayout>
         </ScrollView>
     </androidx.coordinatorlayout.widget.CoordinatorLayout>

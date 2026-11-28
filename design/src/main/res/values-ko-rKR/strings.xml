@@ -273,7 +273,7 @@
     <!-- 지역 우선: 선택한 지역만 담은 그룹을 설정 로드 시 생성한다 -->
     <string name="region_preference">지역 우선 설정</string>
     <string name="region_category">우선 지역</string>
-    <string name="region_preference_tips"><![CDATA[설정을 불러올 때 선택한 지역의 실제 노드만 포함하는 <strong>🌏 지역 우선</strong> 그룹을 자동으로 만들고, 자동 측정으로 가장 빠른 노드를 고릅니다. 모두 선택하지 않으면 기존 그룹을 변경하지 않습니다.]]></string>
+    <string name="region_preference_tips">지역은 활성화한 순서대로 확인합니다. 기본 경로에는 이용 가능한 첫 지역의 가장 빠른 노드를 사용합니다. 지역을 껐다가 다시 켜면 맨 뒤로 이동합니다.</string>
     <string name="region_hong_kong">홍콩</string>
     <string name="region_taiwan">대만</string>
     <string name="region_japan">일본</string>

@@ -139,6 +139,8 @@ class PropertiesDesign(context: Context) : Design<PropertiesDesign.Request>(cont
     }
 
     fun inputInterval() {
+        if (profile.fixedUpdateInterval)
+            return
         launch {
             var minutes = TimeUnit.MILLISECONDS.toMinutes(profile.interval)
 

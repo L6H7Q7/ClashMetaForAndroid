@@ -10,6 +10,10 @@ interface IClashManager {
     fun queryTrafficTotal(): Long
     fun queryProxyGroupNames(excludeNotSelectable: Boolean): List<String>
     fun queryProxyGroup(name: String, proxySort: ProxySort): ProxyGroup
+    fun isProxyProfileLoaded(profile: String): Boolean
+    suspend fun previewProxyGroupNames(profile: String, excludeNotSelectable: Boolean): List<String>
+    suspend fun previewProxyGroup(profile: String, name: String, proxySort: ProxySort): ProxyGroup
+    suspend fun selectProfileProxy(profile: String, group: String, name: String): Boolean
     fun queryConfiguration(): UiConfiguration
     fun queryProviders(): ProviderList
 

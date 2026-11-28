@@ -27,6 +27,12 @@ data class Profile(
     val pending: Boolean,
     val ageSecretKey: String? = null,
 ) : Parcelable {
+    val fixedUpdateInterval: Boolean
+        get() = active && type == Type.Url
+
+    val effectiveUpdateInterval: Long
+        get() = if (fixedUpdateInterval) DEFAULT_UPDATE_INTERVAL else interval
+
     enum class Type {
         File, Url, External
     }
@@ -40,6 +46,8 @@ data class Profile(
     }
 
     companion object CREATOR : Parcelable.Creator<Profile> {
+        const val DEFAULT_UPDATE_INTERVAL = 6 * 60 * 60 * 1000L
+
         override fun createFromParcel(parcel: Parcel): Profile {
             return Parcelizer.decodeFromParcel(serializer(), parcel)
         }

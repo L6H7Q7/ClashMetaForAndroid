@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/dlclark/regexp2"
@@ -15,6 +16,7 @@ import (
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/log"
+	rulecommon "github.com/metacubex/mihomo/rules/common"
 )
 
 var processors = []processor{
@@ -163,6 +165,7 @@ const regionFilterKey = "region-filter"
 // regionPreferredGroupName 是动态生成的地区优选组名称。放在名字里带 emoji
 // 是为了在组列表里一眼可辨，且不会与常见机场的组名撞名。
 const regionPreferredGroupName = "🌏 地区优选"
+const regionPriorityGroupKey = "x-cmfa-region-priority"
 
 // defaultRegionTestURL 在没有可参考的 url-test 组时使用的测速地址。
 const defaultRegionTestURL = "https://www.gstatic.com/generate_204"
@@ -221,13 +224,10 @@ func readRegionFilter() string {
 	return strings.TrimSpace(probe.RegionFilter)
 }
 
-// parseRegionFilter 把 "香港,日本, 美国" 这类字符串拆成集合。
-// 无法识别的地名被静默丢弃；全部无法识别时返回空集合（调用方据此不造组）。
-func parseRegionFilter(raw string) map[string]bool {
-	regions := make(map[string]bool)
-	if raw == "" {
-		return regions
-	}
+// parseRegionFilter 保留用户勾选顺序，忽略未知和重复地区。
+func parseRegionFilter(raw string) []string {
+	var regions []string
+	seen := make(map[string]bool)
 	fields := strings.FieldsFunc(raw, func(r rune) bool {
 		switch r {
 		case ',', '，', '、', ';', '；', ' ', '\t', '\n', '\r':
@@ -235,9 +235,10 @@ func parseRegionFilter(raw string) map[string]bool {
 		}
 		return false
 	})
-	for _, field := range fields {
-		if name := strings.TrimSpace(field); knownRegions[name] {
-			regions[name] = true
+	for _, name := range fields {
+		if knownRegions[name] && !seen[name] {
+			regions = append(regions, name)
+			seen[name] = true
 		}
 	}
 	return regions
@@ -324,35 +325,114 @@ func pickTestURL(groups []map[string]any) string {
 	return defaultRegionTestURL
 }
 
-// buildRegionGroup 用勾选的地区从 cfg.Proxy 里筛出真实节点，组成测速组。
-// 返回 nil 表示不该造组（没有勾选、或筛完一个都没有）。
-func buildRegionGroup(cfg *config.RawConfig, regions map[string]bool) map[string]any {
+func applyRegionPreference(cfg *config.RawConfig, regions []string) {
 	if len(regions) == 0 {
-		return nil
+		return
 	}
 
-	candidates := make([]any, 0, len(cfg.Proxy))
+	candidates := make(map[string][]string, len(regions))
+	var allNodes []string
+	usedNames := groupNameSet(cfg.ProxyGroup)
+	providers := make([]string, 0, len(cfg.ProxyProvider))
+	for name := range cfg.ProxyProvider {
+		usedNames[name] = true
+		providers = append(providers, name)
+	}
+	sort.Strings(providers)
 	for _, proxy := range cfg.Proxy {
 		name, ok := proxy["name"].(string)
-		if !ok || name == "" || isFakeProxyName(name) {
+		if !ok || name == "" {
 			continue
 		}
-		if region, ok := extractRegion(name); ok && regions[region] {
-			candidates = append(candidates, name)
+		usedNames[name] = true
+		if isFakeProxyName(name) {
+			continue
+		}
+		allNodes = append(allNodes, name)
+		if region, ok := extractRegion(name); ok {
+			candidates[region] = append(candidates[region], name)
 		}
 	}
-
-	if len(candidates) == 0 {
-		return nil
+	if len(allNodes) == 0 && len(providers) == 0 {
+		return
 	}
 
-	return map[string]any{
-		"name":      regionPreferredGroupName,
-		"type":      "url-test",
-		"url":       pickTestURL(cfg.ProxyGroup),
-		"interval":  300,
-		"tolerance": 50,
-		"proxies":   candidates,
+	defaultIndex := len(cfg.Rule)
+	replaceDefault := true
+	for index, rule := range cfg.Rule {
+		ruleType, _, target, _ := rulecommon.ParseRulePayload(rule, true)
+		if ruleType != "MATCH" {
+			continue
+		}
+		// Preserve explicit blocking and pass-through defaults in rule mode.
+		replaceDefault = target != "" && target != "REJECT" && target != "REJECT-DROP" &&
+			target != "PASS" && target != "PASS-RULE"
+		defaultIndex = index
+		break
+	}
+
+	reserveName := func(base string) string {
+		name := base
+		for suffix := 2; usedNames[name]; suffix++ {
+			name = fmt.Sprintf("%s (%d)", base, suffix)
+		}
+		usedNames[name] = true
+		return name
+	}
+	preferred := reserveName(regionPreferredGroupName)
+	testURL := pickTestURL(cfg.ProxyGroup)
+	filterOut := strings.Join(fakeProxyKeywords, "|") + "|" + domainLikeNamePattern.String()
+	makeTestGroup := func(name string, nodes []string, filter string) map[string]any {
+		group := map[string]any{
+			"name": name, "type": "url-test", "url": testURL, "interval": 300,
+			"tolerance": 0, "lazy": false, "hidden": true,
+		}
+		if len(nodes) > 0 {
+			group["proxies"] = nodes
+		}
+		if len(providers) > 0 {
+			group["use"] = providers
+			group["exclude-filter"] = filterOut
+			if filter != "" {
+				group["filter"] = filter
+			}
+		}
+		return group
+	}
+	var testGroups []map[string]any
+	var ordered []string
+	for _, region := range regions {
+		nodes := candidates[region]
+		if len(nodes) == 0 && len(providers) == 0 {
+			continue
+		}
+		name := reserveName(preferred + " - " + region)
+		ordered = append(ordered, name)
+		filter := `·\s*` + regexp.QuoteMeta(region) + `\s*\|`
+		testGroups = append(testGroups, makeTestGroup(name, nodes, filter))
+	}
+
+	fastest := reserveName(preferred + " - 自动选择")
+	testGroups = append(testGroups, makeTestGroup(fastest, allNodes, ""))
+	ordered = append(ordered, fastest)
+	group := map[string]any{
+		"name":                 preferred,
+		"type":                 "select",
+		"url":                  testURL,
+		"proxies":              ordered,
+		regionPriorityGroupKey: true,
+	}
+	added := append([]map[string]any{group}, testGroups...)
+	if replaceDefault {
+		cfg.ProxyGroup = append(added, cfg.ProxyGroup...)
+		match := "MATCH," + preferred
+		if defaultIndex == len(cfg.Rule) {
+			cfg.Rule = append(cfg.Rule, match)
+		} else {
+			cfg.Rule[defaultIndex] = match
+		}
+	} else {
+		cfg.ProxyGroup = append(cfg.ProxyGroup, added...)
 	}
 }
 
@@ -364,6 +444,7 @@ func buildRegionGroup(cfg *config.RawConfig, regions map[string]bool) map[string
 // 执行顺序有明确要求：
 //  1. 先无条件剔除（不读任何设置）—— 见下方第一个循环。
 //  2. 再读 region-filter 决定是否造组 —— 见函数末尾。
+//
 // 两段顺序不能调换，也不能让 region-filter 为空时提前 return，否则「剔除」
 // 会被「用户没配地区」一起短路掉，等于该修没修。
 func patchRegionFilter(cfg *config.RawConfig, _ string) error {
@@ -372,6 +453,7 @@ func patchRegionFilter(cfg *config.RawConfig, _ string) error {
 	groupNames := groupNameSet(cfg.ProxyGroup)
 
 	for _, group := range cfg.ProxyGroup {
+		delete(group, regionPriorityGroupKey)
 		groupType, _ := group["type"].(string)
 		if !proxyGroupTypeAuto[groupType] {
 			continue // select / relay / 取不到类型：一律不动
@@ -408,10 +490,7 @@ func patchRegionFilter(cfg *config.RawConfig, _ string) error {
 		group["proxies"] = filtered
 	}
 
-	// 造地区优选组并插到最前面，让首页默认就用它。
-	if regionGroup := buildRegionGroup(cfg, regions); regionGroup != nil {
-		cfg.ProxyGroup = append([]map[string]any{regionGroup}, cfg.ProxyGroup...)
-	}
+	applyRegionPreference(cfg, regions)
 
 	return nil
 }

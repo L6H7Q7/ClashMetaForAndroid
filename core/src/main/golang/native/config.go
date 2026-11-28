@@ -8,7 +8,60 @@ import (
 	"unsafe"
 
 	"cfa/native/config"
+	"cfa/native/tunnel"
+	"github.com/dlclark/regexp2"
+	"github.com/metacubex/mihomo/adapter/outboundgroup"
+	Ct "github.com/metacubex/mihomo/constant"
 )
+
+type previewGroup struct {
+	Name  string             `json:"name"`
+	Group *tunnel.ProxyGroup `json:"group"`
+}
+
+//export previewProxyGroups
+func previewProxyGroups(path C.c_string, excludeNotSelectable C.int) *C.char {
+	raw, err := config.UnmarshalAndPatch(C.GoString(path))
+	if err != nil {
+		return nil
+	}
+
+	// Preview only locally available provider data. Initializing an HTTP provider
+	// would start its refresh and health-check loops even with the VPN stopped.
+	config.UseCachedProxyProviders(raw)
+	order := make([]string, 0, len(raw.ProxyGroup)+1)
+	if raw.Mode.String() == "global" {
+		order = append(order, "GLOBAL")
+	}
+	for _, group := range raw.ProxyGroup {
+		if name, ok := group["name"].(string); ok && name != "GLOBAL" {
+			order = append(order, name)
+		}
+	}
+
+	parsed, err := config.Parse(raw)
+	if err != nil {
+		return nil
+	}
+
+	subtitle, _ := regexp2.Compile(raw.ClashForAndroid.UiSubtitlePattern, 0)
+	if raw.ClashForAndroid.UiSubtitlePattern == "" {
+		subtitle = nil
+	}
+	result := make([]previewGroup, 0, len(order))
+	for _, name := range order {
+		proxy := parsed.Proxies[name]
+		if proxy == nil {
+			continue
+		}
+		group, ok := proxy.Adapter().(outboundgroup.ProxyGroup)
+		if !ok || group.Hidden() || (excludeNotSelectable != 0 && proxy.Type() != Ct.Selector) {
+			continue
+		}
+		result = append(result, previewGroup{name, tunnel.DescribeProxyGroup(proxy, tunnel.Default, subtitle)})
+	}
+	return marshalJson(result)
+}
 
 type remoteValidCallback struct {
 	callback unsafe.Pointer

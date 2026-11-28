@@ -4,15 +4,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.PersistableBundle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.github.kr328.clash.common.constants.Intents
+import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.common.util.ticker
 import com.github.kr328.clash.design.MainDesign
@@ -22,9 +21,11 @@ import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
 import com.github.kr328.clash.core.Clash
-import com.github.kr328.clash.core.bridge.*
 import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.model.TunnelState
+import com.github.kr328.clash.service.ProfileReceiver
+import com.github.kr328.clash.service.model.Profile
+import com.github.kr328.clash.service.store.ServiceStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.select
@@ -45,7 +46,8 @@ private val FAKE_PROXY_NAME_KEYWORDS = listOf(
 )
 
 class MainActivity : BaseActivity<MainDesign>() {
-    private data class ActiveProxy(val group: String?, val node: String?)
+    private val serviceStore by lazy { ServiceStore(this) }
+    private var displayedProxyNode: String? = null
 
     override suspend fun main() {
         val design = MainDesign(this)
@@ -60,7 +62,24 @@ class MainActivity : BaseActivity<MainDesign>() {
             select<Unit> {
                 events.onReceive {
                     when (it) {
-                        Event.ActivityStart,
+                        Event.ActivityStart -> {
+                            if (!startupActionsDone) {
+                                startupActionsDone = true
+                                val active = withProfile { queryActive() }
+                                if (active != null && active.imported) {
+                                    if (active.type == Profile.Type.Url) {
+                                        runCatching {
+                                            ProfileReceiver.requestStartupUpdate(this@MainActivity, active.uuid)
+                                        }.onFailure {
+                                            Log.w("Startup subscription update could not be scheduled", it)
+                                        }
+                                    }
+                                    if (!clashRunning)
+                                        design.startClash(active)
+                                }
+                            }
+                            design.fetch()
+                        }
                         Event.ServiceRecreated,
                         Event.ClashStop, Event.ClashStart,
                         Event.ProfileLoaded, Event.ProfileChanged -> design.fetch()
@@ -73,10 +92,12 @@ class MainActivity : BaseActivity<MainDesign>() {
                             if (clashRunning)
                                 stopClashService()
                             else
-                                design.startClash()
+                                design.startClash(withProfile { queryActive() })
                         }
                         MainDesign.Request.OpenProxy ->
                             startActivity(ProxyActivity::class.intent)
+                        MainDesign.Request.OpenRegionPreferences ->
+                            startActivity(RegionSettingsActivity::class.intent)
                         MainDesign.Request.OpenProfiles ->
                             startActivity(ProfilesActivity::class.intent)
                         MainDesign.Request.OpenProviders ->
@@ -90,10 +111,6 @@ class MainActivity : BaseActivity<MainDesign>() {
                         }
                         MainDesign.Request.OpenSettings ->
                             startActivity(SettingsActivity::class.intent)
-                        MainDesign.Request.OpenHelp ->
-                            startActivity(HelpActivity::class.intent)
-                        MainDesign.Request.OpenAbout ->
-                            design.showAbout(queryAppVersionName())
                     }
                 }
                 design.modeRequests.onReceive {
@@ -116,6 +133,8 @@ class MainActivity : BaseActivity<MainDesign>() {
                 if (clashRunning) {
                     ticker.onReceive {
                         design.fetchTraffic()
+                        if (activityStarted)
+                            design.fetchActiveProxy()
                     }
                 }
             }
@@ -124,6 +143,7 @@ class MainActivity : BaseActivity<MainDesign>() {
 
     private suspend fun MainDesign.fetch() {
         setClashRunning(clashRunning)
+        setRegionPreference(withContext(Dispatchers.IO) { serviceStore.regionFilter })
 
         val state = withClash {
             queryTunnelState()
@@ -146,28 +166,35 @@ class MainActivity : BaseActivity<MainDesign>() {
             )
         }
 
-        val active = queryActiveProxy(state.mode)
-
-        setProxyName(active.group)
-        setProxyNodeName(active.node)
+        fetchActiveProxy(state.mode)
     }
 
-    /**
-     * 取当前出口。
-     * group：第一层策略组名（代理卡片副标题用）
-     * node：沿 now 递归下钻后的真实节点名（运行卡片右侧用），下钻失败/假节点/超深度时回退为 group
-     */
-    private suspend fun queryActiveProxy(mode: TunnelState.Mode): ActiveProxy {
+    private suspend fun MainDesign.fetchActiveProxy(
+        mode: TunnelState.Mode? = null
+    ) {
+        val active = if (clashRunning)
+            queryActiveProxyNode(mode ?: withClash { queryTunnelState().mode })
+        else
+            null
+
+        if (active == displayedProxyNode)
+            return
+        displayedProxyNode = active
+        setProxyNodeName(active)
+    }
+
+    /** 沿当前选择查找真实节点，暂时不可用时留空。 */
+    private suspend fun queryActiveProxyNode(mode: TunnelState.Mode): String? {
         if (!clashRunning || mode == TunnelState.Mode.Direct)
-            return ActiveProxy(null, null)
+            return null
 
         return withClash {
-            val groups = runCatching { queryProxyGroupNames(false) }.getOrNull().orEmpty()
-            val group = groups.firstOrNull { it == "GLOBAL" } ?: groups.firstOrNull()
-                ?: return@withClash ActiveProxy(null, null)
+            val groups = queryProxyGroupNames(false)
+            val group = groups.firstOrNull { it == "GLOBAL" }
+                ?: groups.firstOrNull()
+                ?: return@withClash null
 
-            var current = runCatching { queryProxyGroup(group, ProxySort.Default) }.getOrNull()
-                ?: return@withClash ActiveProxy(group, group)
+            var current = queryProxyGroup(group, ProxySort.Default)
 
             val visited = mutableSetOf(group)
 
@@ -175,32 +202,28 @@ class MainActivity : BaseActivity<MainDesign>() {
             while (depth < MAX_PROXY_DEPTH) {
                 val now = current.now
 
-                if (isFakeProxyName(now))
-                    return@withClash ActiveProxy(group, group)
+                if (now.isBlank() || now == "?" || isFakeProxyName(now))
+                    return@withClash null
 
-                val nested = current.proxies.firstOrNull { it.name == now }?.isGroup == true
-
-                if (!nested)
-                    return@withClash ActiveProxy(group, now.takeIf { it.isNotBlank() && it != "?" } ?: group)
+                val selected = current.proxies.firstOrNull { it.name == now }
+                    ?: return@withClash null
+                if (!selected.isGroup)
+                    return@withClash now
 
                 if (!visited.add(now))
-                    return@withClash ActiveProxy(group, group)
+                    return@withClash null
 
-                current = runCatching { queryProxyGroup(now, ProxySort.Default) }.getOrNull()
-                    ?: return@withClash ActiveProxy(group, group)
+                current = queryProxyGroup(now, ProxySort.Default)
 
                 depth++
             }
 
-            ActiveProxy(group, group)
+            null
         }
     }
 
     /** 订阅里混在节点列表中的“假节点”（流量/到期提示），命中即视为取不到真实节点 */
-    private fun isFakeProxyName(name: String?): Boolean {
-        if (name.isNullOrBlank() || name == "?")
-            return true
-
+    private fun isFakeProxyName(name: String): Boolean {
         return FAKE_PROXY_NAME_KEYWORDS.any { name.contains(it) }
     }
 
@@ -210,9 +233,7 @@ class MainActivity : BaseActivity<MainDesign>() {
         }
     }
 
-    private suspend fun MainDesign.startClash() {
-        val active = withProfile { queryActive() }
-
+    private suspend fun MainDesign.startClash(active: Profile?) {
         if (active == null || !active.imported) {
             showToast(DesignR.string.no_profile_selected, ToastDuration.Long) {
                 setAction(DesignR.string.profiles) {
@@ -223,9 +244,8 @@ class MainActivity : BaseActivity<MainDesign>() {
             return
         }
 
-        val vpnRequest = startClashService()
-
         try {
+            val vpnRequest = startClashService()
             if (vpnRequest != null) {
                 val result = startActivityForResult(
                     ActivityResultContracts.StartActivityForResult(),
@@ -235,14 +255,8 @@ class MainActivity : BaseActivity<MainDesign>() {
                 if (result.resultCode == RESULT_OK)
                     startClashService()
             }
-        } catch (e: Exception) {
+        } catch (e: IllegalStateException) {
             design?.showToast(DesignR.string.unable_to_start_vpn, ToastDuration.Long)
-        }
-    }
-
-    private suspend fun queryAppVersionName(): String {
-        return withContext(Dispatchers.IO) {
-            packageManager.getPackageInfo(packageName, 0).versionName + "\n" + Bridge.nativeCoreVersion().replace("_", "-")
         }
     }
 
@@ -308,5 +322,9 @@ class MainActivity : BaseActivity<MainDesign>() {
             .build()
 
         ShortcutManagerCompat.setDynamicShortcuts(this, listOf(toggle, start, stop))
+    }
+
+    companion object {
+        private var startupActionsDone = false
     }
 }

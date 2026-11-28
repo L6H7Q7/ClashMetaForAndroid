@@ -28,6 +28,10 @@ object ProfileProcessor {
     private val profileLock = Mutex()
     private val processLock = Mutex()
 
+    internal suspend fun <T> withImportedFiles(block: () -> T): T = profileLock.withLock {
+        block()
+    }
+
     suspend fun apply(context: Context, uuid: UUID, callback: IFetchObserver? = null) {
         withContext(NonCancellable) {
             processLock.withLock {

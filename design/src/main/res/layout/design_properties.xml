@@ -92,10 +92,11 @@
                     android:layout_height="wrap_content"
                     android:layout_marginVertical="@dimen/properties_element_margin_vertical"
                     android:onClick="@{() -> self.inputInterval()}"
+                    app:editable="@{!profile.fixedUpdateInterval}"
                     app:enabled="@{profile.type != Type.File}"
                     app:icon="@drawable/ic_outline_update"
                     app:placeholder="@string/at_least_15_minutes"
-                    app:text="@{profile.interval == 0 ? @string/disabled : @string/format_minutes(profile.interval / 1000 / 60)}"
+                    app:text="@{profile.effectiveUpdateInterval == 0 ? @string/disabled : @string/format_minutes(profile.effectiveUpdateInterval / 1000 / 60)}"
                     app:title="@string/auto_update" />
 
                 <com.github.kr328.clash.design.view.ActionLabel

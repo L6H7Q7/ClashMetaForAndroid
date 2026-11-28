@@ -60,6 +60,9 @@
 
     <!-- Main Design -->
     <dimen name="main_card_margin_vertical">5dp</dimen>
+    <dimen name="main_split_card_gap">10dp</dimen>
+    <dimen name="main_split_card_icon_size">22dp</dimen>
+    <dimen name="main_split_card_content_spacing">10dp</dimen>
     <dimen name="main_label_margin_vertical">2dp</dimen>
     <dimen name="main_padding_horizontal">30dp</dimen>
     <dimen name="main_logo_size">50dp</dimen>

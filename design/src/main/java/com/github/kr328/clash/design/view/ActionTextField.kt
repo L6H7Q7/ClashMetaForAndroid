@@ -6,6 +6,7 @@ import android.util.AttributeSet
 import android.widget.FrameLayout
 import androidx.annotation.AttrRes
 import androidx.annotation.StyleRes
+import androidx.core.view.isVisible
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.databinding.ComponentActionTextFieldBinding
 import com.github.kr328.clash.design.util.layoutInflater
@@ -46,24 +47,28 @@ class ActionTextField @JvmOverloads constructor(
             binding.textView.hint = value
         }
 
-    override fun setEnabled(enabled: Boolean) {
-        super.setEnabled(enabled)
-
-        if (enabled) {
-            binding.root.alpha = 1.0f
-            binding.actionView.isFocusable = true
-            binding.actionView.isClickable = true
-        } else {
-            binding.root.alpha = 0.33f
-            binding.actionView.isFocusable = false
-            binding.actionView.isClickable = false
+    var editable: Boolean = true
+        set(value) {
+            field = value
+            updateEditAction()
         }
 
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        binding.root.alpha = if (enabled) 1.0f else 0.33f
+        updateEditAction()
         text = text
     }
 
     override fun setOnClickListener(l: OnClickListener?) {
         binding.actionView.setOnClickListener(l)
+        updateEditAction()
+    }
+
+    private fun updateEditAction() {
+        binding.editView.isVisible = editable
+        binding.actionView.isFocusable = isEnabled && editable
+        binding.actionView.isClickable = isEnabled && editable
     }
 
     init {
@@ -75,6 +80,7 @@ class ActionTextField @JvmOverloads constructor(
         ).apply {
             try {
                 isEnabled = getBoolean(R.styleable.ActionTextField_enabled, true)
+                editable = getBoolean(R.styleable.ActionTextField_editable, true)
                 icon = getDrawable(R.styleable.ActionTextField_icon)
                 title = getString(R.styleable.ActionTextField_title)
                 text = getString(R.styleable.ActionTextField_text)

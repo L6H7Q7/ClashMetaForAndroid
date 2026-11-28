@@ -16,6 +16,7 @@
 
         <!-- 文字区：三行左对齐（标题 / 第二行 / 第三行），三行共用同一左边距，靠布局自然对齐 -->
         <LinearLayout
+            android:id="@+id/text_container"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="@dimen/large_item_tailing_margin_horizontal"

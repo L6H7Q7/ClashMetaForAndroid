@@ -40,7 +40,7 @@ class ProfileManager(private val context: Context) : IProfileManager,
             name = name,
             type = type,
             source = source,
-            interval = 0,
+            interval = if (type == Profile.Type.Url) Profile.DEFAULT_UPDATE_INTERVAL else 0L,
             upload = 0,
             total = 0,
             download = 0,
@@ -172,7 +172,12 @@ class ProfileManager(private val context: Context) : IProfileManager,
     }
 
     override suspend fun setActive(profile: Profile) {
+        val previous = store.activeProfile
         ProfileProcessor.active(context, profile.uuid)
+        if (previous != profile.uuid && store.activeProfile == profile.uuid) {
+            previous?.let { scheduleUpdate(it, false) }
+            scheduleUpdate(profile.uuid, false)
+        }
     }
 
     private suspend fun resolveProfile(uuid: UUID): Profile? {

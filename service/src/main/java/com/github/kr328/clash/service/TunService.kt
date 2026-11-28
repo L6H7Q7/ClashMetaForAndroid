@@ -87,6 +87,8 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
             return stopSelf()
 
         StatusProvider.serviceRunning = true
+        StatusProvider.vpnGeneration++
+        StatusProvider.vpnRunning = true
 
         StaticNotificationModule.createNotificationChannel(this)
         StaticNotificationModule.notifyLoadingNotification(this)
@@ -103,6 +105,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
     override fun onDestroy() {
         TunModule.requestStop()
 
+        StatusProvider.vpnRunning = false
         StatusProvider.serviceRunning = false
 
         sendClashStopped(reason)

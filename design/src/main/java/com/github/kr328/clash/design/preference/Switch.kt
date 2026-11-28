@@ -8,6 +8,7 @@ import com.github.kr328.clash.common.compat.getDrawableCompat
 import com.github.kr328.clash.design.databinding.PreferenceSwitchBinding
 import com.github.kr328.clash.design.util.layoutInflater
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.reflect.KMutableProperty0
@@ -24,6 +25,7 @@ fun PreferenceScreen.switch(
     @DrawableRes icon: Int? = null,
     @StringRes title: Int? = null,
     @StringRes summary: Int? = null,
+    valueDispatcher: CoroutineDispatcher = Dispatchers.IO,
     configure: SwitchPreference.() -> Unit = {},
 ): SwitchPreference {
     val binding = PreferenceSwitchBinding
@@ -76,7 +78,7 @@ fun PreferenceScreen.switch(
     addElement(impl)
 
     launch(Dispatchers.Main) {
-        val initialValue = withContext(Dispatchers.IO) {
+        val initialValue = withContext(valueDispatcher) {
             value.get()
         }
 
@@ -84,11 +86,12 @@ fun PreferenceScreen.switch(
             isChecked = initialValue
 
             binding.root.setOnClickListener {
-                isChecked = !isChecked
+                val checked = !isChecked
+                isChecked = checked
 
                 this@switch.launch(Dispatchers.Main) {
-                    withContext(Dispatchers.IO) {
-                        value.set(isChecked)
+                    withContext(valueDispatcher) {
+                        value.set(checked)
                     }
 
                     impl.listener?.onChanged()

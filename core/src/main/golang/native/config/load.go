@@ -8,11 +8,34 @@ import (
 
 	"cfa/native/app"
 
+	"github.com/metacubex/mihomo/adapter/provider"
+	"github.com/metacubex/mihomo/common/convert"
 	"github.com/metacubex/mihomo/common/yaml"
 	"github.com/metacubex/mihomo/config"
 	"github.com/metacubex/mihomo/hub"
 	"github.com/metacubex/mihomo/log"
 )
+
+func UseCachedProxyProviders(cfg *config.RawConfig) {
+	for _, mapping := range cfg.ProxyProvider {
+		delete(mapping, "health-check")
+		kind, _ := mapping["type"].(string)
+		if kind != "http" && kind != "file" {
+			continue
+		}
+		path, _ := mapping["path"].(string)
+		if data, err := os.ReadFile(path); err == nil {
+			var cached provider.ProxySchema
+			if yaml.Unmarshal(data, &cached) == nil && len(cached.Proxies) > 0 {
+				mapping["payload"] = cached.Proxies
+			} else if proxies, err := convert.ConvertsV2Ray(data); err == nil && len(proxies) > 0 {
+				mapping["payload"] = proxies
+			}
+		}
+		// Leave the provider dormant. The parser exposes its inline fallback
+		// without fetching the remote source or starting scheduled updates.
+	}
+}
 
 func logDns(cfg *config.RawConfig) {
 	bytes, err := yaml.Marshal(&cfg.DNS)
@@ -55,6 +78,7 @@ func Parse(rawConfig *config.RawConfig) (*config.Config, error) {
 		return nil, err
 	}
 
+	configureRegionFallback(cfg, rawConfig.ProxyGroup)
 	return cfg, nil
 }
 
