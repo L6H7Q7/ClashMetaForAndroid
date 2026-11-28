@@ -147,8 +147,14 @@ func patchProviders(cfg *config.RawConfig, profileDir string) error {
 // 用户设置约定：Kotlin 侧把地区列表写进 session override 的 JSON，字段名
 // `region-filter`，值为逗号（中英文逗号均可）或空白分隔的地区名，例如：
 //   {"region-filter": "香港,日本,美国"}
-// 读不到该字段（或值为空）时本 processor 完全不介入，行为与未安装此功能时
-// 完全一致 —— 这是重要的兼容性保证。
+//
+// 本 processor 内含两个动作，依赖关系不同，必须分开执行：
+//   a) 「剔除自动测速组里的假节点」—— 无条件执行，与用户是否设置地区无关。
+//      假节点被 url-test 选中等同于断网，这是纯粹的缺陷修复，不应以「用户
+//      配了地区」为前提；否则不配地区的用户仍然会被自动选择带到假节点上。
+//   b) 「造地区优选组」—— 才依赖 region-filter；读不到或解析为空时跳过造组。
+// 因此「读不到该字段」的语义是：仍然剔除，只是不新增组。剔除后的组数量与
+// 成员只会变少（指向其他组的引用与空组受保护），不会产生新的失效风险。
 // ---------------------------------------------------------------------------
 
 // regionFilterKey 是 session override JSON 中承载地区勾选的字段名。
@@ -354,7 +360,14 @@ func buildRegionGroup(cfg *config.RawConfig, regions map[string]bool) map[string
 // 它必须注册在 validConfig 之前：这样配置校验（以及后续 ParseRawConfig、
 // hub.ApplyConfig）看到的就是修正后的最终 proxy-groups，不会出现「校验时
 // 一个样、运行时另一个样」的错位。
+//
+// 执行顺序有明确要求：
+//  1. 先无条件剔除（不读任何设置）—— 见下方第一个循环。
+//  2. 再读 region-filter 决定是否造组 —— 见函数末尾。
+// 两段顺序不能调换，也不能让 region-filter 为空时提前 return，否则「剔除」
+// 会被「用户没配地区」一起短路掉，等于该修没修。
 func patchRegionFilter(cfg *config.RawConfig, _ string) error {
+	// 这里只解析设置，不据此提前返回：剔除段必须无条件走到。
 	regions := parseRegionFilter(readRegionFilter())
 	groupNames := groupNameSet(cfg.ProxyGroup)
 
