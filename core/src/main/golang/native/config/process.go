@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/dlclark/regexp2"
@@ -25,6 +26,7 @@ var processors = []processor{
 	patchTun,
 	patchListeners,
 	patchProviders,
+	patchRegionFilter, // must before validConfig: keep validation seeing the final proxy-groups
 	validConfig,
 }
 
@@ -118,6 +120,285 @@ func patchProviders(cfg *config.RawConfig, profileDir string) error {
 		}
 		provider["path"] = profileDir + "/providers/" + path
 	})
+
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// 假节点剔除 + 地区优选组
+// ---------------------------------------------------------------------------
+//
+// 背景：部分机场把「剩余流量：905.66 GB」「套餐到期：2026-12-14」这类运营文案
+// 当成节点塞进 proxies 列表，甚至塞进 url-test 组。url-test 会给它们测出极低
+// 延迟并选中，而选中这些"节点"实际等同于断网。
+//
+// 设计原则（按重要程度）：
+//   1. 最坏情况必须是「没剔掉」（等于现状），绝不能是「删错」（等于断网）。
+//      因此判假用两段式黑名单 + 域名形态识别，不做「必须含中文地区词才算真」
+//      的白名单反推 —— 换一份纯英文命名的订阅时，白名单会把真节点全删光。
+//   2. 只动 url-test / fallback / load-balance 这三类自动测速组的 proxies 列表。
+//      select / relay 组里的条目是用户手动选择的语义，剔除会破坏用户预期。
+//   3. 组名引用一律保留：组里常有「自动选择」「故障转移」这类指向其他组的条目，
+//      它们不含地区词也不像域名，若不特殊保护会被误判成假节点删掉，导致组失效。
+//   4. 过滤后为空的组原样保留不剔：空组会让内核在加载时报错或让该组不可用，
+//      宁可保留一个含假节点的组（现状行为），也不要制造一个坏配置。
+//   5. 绝不修改 cfg.Proxy：节点定义本身是用户订阅内容，剔除只发生在引用处。
+//
+// 用户设置约定：Kotlin 侧把地区列表写进 session override 的 JSON，字段名
+// `region-filter`，值为逗号（中英文逗号均可）或空白分隔的地区名，例如：
+//   {"region-filter": "香港,日本,美国"}
+// 读不到该字段（或值为空）时本 processor 完全不介入，行为与未安装此功能时
+// 完全一致 —— 这是重要的兼容性保证。
+// ---------------------------------------------------------------------------
+
+// regionFilterKey 是 session override JSON 中承载地区勾选的字段名。
+const regionFilterKey = "region-filter"
+
+// regionPreferredGroupName 是动态生成的地区优选组名称。放在名字里带 emoji
+// 是为了在组列表里一眼可辨，且不会与常见机场的组名撞名。
+const regionPreferredGroupName = "🌏 地区优选"
+
+// defaultRegionTestURL 在没有可参考的 url-test 组时使用的测速地址。
+const defaultRegionTestURL = "https://www.gstatic.com/generate_204"
+
+// proxyGroupTypeAuto 列出「会自动测速选节点」的组类型，只有这些组的 proxies
+// 列表需要剔除假节点。其余类型（select/relay 等）保持原样。
+var proxyGroupTypeAuto = map[string]bool{
+	"url-test":     true,
+	"fallback":     true,
+	"load-balance": true,
+}
+
+// fakeProxyKeywords 是机场广告位节点的文案特征。命中即判假。
+var fakeProxyKeywords = []string{
+	"剩余流量",
+	"套餐到期",
+	"建议每日更新",
+	"有异常请重启",
+	"距离下次重置",
+}
+
+// domainLikeNamePattern 匹配「看起来像裸域名」的条目，例如 s0.awsstatic.com。
+// 这类条目也是广告位，不是节点。带端口的情况一并覆盖。
+var domainLikeNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.\-]*\.(com|net|org|io|cn|xyz|top|cc|me)(:\d+)?$`)
+
+// regionTagPattern 从合法节点名里抽取地区段。约定形态为
+// `🇺🇸KL·美国|凤凰城1`，其中「·」与「|」之间的即地区名。
+var regionTagPattern = regexp.MustCompile(`·(.+?)\|`)
+
+// knownRegions 是界面上可勾选的地区白名单。它**只用于**给候选节点分类，
+// 不用来判定真假 —— 见文件头设计原则第 1 条。
+var knownRegions = map[string]bool{
+	"香港":  true,
+	"台湾":  true,
+	"日本":  true,
+	"新加坡": true,
+	"美国":  true,
+	"韩国":  true,
+	"英国":  true,
+	"德国":  true,
+	"法国":  true,
+	"荷兰":  true,
+	"泰国":  true,
+}
+
+// readRegionFilter 从 session override 的 JSON 中取出地区勾选。
+// ReadOverride 返回的是整段 JSON（默认 "{}"），因此这里解析自定义字段，
+// 而不是按 key 查表。解析失败一律当作「未设置」，不介入配置。
+func readRegionFilter() string {
+	var probe struct {
+		RegionFilter string `json:"region-filter"`
+	}
+	if err := json.Unmarshal([]byte(ReadOverride(OverrideSlotSession)), &probe); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(probe.RegionFilter)
+}
+
+// parseRegionFilter 把 "香港,日本, 美国" 这类字符串拆成集合。
+// 无法识别的地名被静默丢弃；全部无法识别时返回空集合（调用方据此不造组）。
+func parseRegionFilter(raw string) map[string]bool {
+	regions := make(map[string]bool)
+	if raw == "" {
+		return regions
+	}
+	fields := strings.FieldsFunc(raw, func(r rune) bool {
+		switch r {
+		case ',', '，', '、', ';', '；', ' ', '\t', '\n', '\r':
+			return true
+		}
+		return false
+	})
+	for _, field := range fields {
+		if name := strings.TrimSpace(field); knownRegions[name] {
+			regions[name] = true
+		}
+	}
+	return regions
+}
+
+// isFakeProxyName 两段式判定：广告文案关键字 → 裸域名形态。
+//
+// 判假前先排除合法节点名的干扰：形如 `🇺🇸KL·美国|凤凰城1` 的名字同时含「·」
+// 和「|」，属明确的节点名形态，直接按真节点处理，不去匹配域名规则，避免把
+// 某些恰好含点号的节点名误杀。
+//
+// 空串不判假：空名通常是配置书写问题，删除它可能连带删掉用户唯一可用的条目，
+// 交给内核自己做校验更安全。
+func isFakeProxyName(name string) bool {
+	if name == "" {
+		return false
+	}
+
+	if strings.Contains(name, "·") && strings.Contains(name, "|") {
+		return false
+	}
+
+	for _, keyword := range fakeProxyKeywords {
+		if strings.Contains(name, keyword) {
+			return true
+		}
+	}
+
+	return domainLikeNamePattern.MatchString(name)
+}
+
+// extractRegion 返回节点名里的地区名（必须属于 knownRegions）。
+func extractRegion(name string) (string, bool) {
+	match := regionTagPattern.FindStringSubmatch(name)
+	if len(match) < 2 {
+		return "", false
+	}
+	region := strings.TrimSpace(match[1])
+	if !knownRegions[region] {
+		return "", false
+	}
+	return region, true
+}
+
+// groupNameSet 收集所有组的名字，用于判断某个条目是否是「指向其他组的引用」。
+func groupNameSet(groups []map[string]any) map[string]bool {
+	names := make(map[string]bool, len(groups))
+	for _, group := range groups {
+		if name, ok := group["name"].(string); ok && name != "" {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+// proxyNamesOf 把组里 proxies 字段统一转成 []any。
+// YAML 解析出来通常是 []any，这里额外兼容 []string，取不到返回 nil。
+func proxyNamesOf(group map[string]any) []any {
+	switch value := group["proxies"].(type) {
+	case []any:
+		return value
+	case []string:
+		converted := make([]any, len(value))
+		for index, name := range value {
+			converted[index] = name
+		}
+		return converted
+	default:
+		return nil
+	}
+}
+
+// pickTestURL 从现有 url-test 组里抄一个测速地址，找不到就用默认值。
+// 抄现成的好处是尊重机场给的测速目标（有些机场对特定地址有优化）。
+func pickTestURL(groups []map[string]any) string {
+	for _, group := range groups {
+		if groupType, _ := group["type"].(string); groupType != "url-test" {
+			continue
+		}
+		if url, ok := group["url"].(string); ok && url != "" {
+			return url
+		}
+	}
+	return defaultRegionTestURL
+}
+
+// buildRegionGroup 用勾选的地区从 cfg.Proxy 里筛出真实节点，组成测速组。
+// 返回 nil 表示不该造组（没有勾选、或筛完一个都没有）。
+func buildRegionGroup(cfg *config.RawConfig, regions map[string]bool) map[string]any {
+	if len(regions) == 0 {
+		return nil
+	}
+
+	candidates := make([]any, 0, len(cfg.Proxy))
+	for _, proxy := range cfg.Proxy {
+		name, ok := proxy["name"].(string)
+		if !ok || name == "" || isFakeProxyName(name) {
+			continue
+		}
+		if region, ok := extractRegion(name); ok && regions[region] {
+			candidates = append(candidates, name)
+		}
+	}
+
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	return map[string]any{
+		"name":      regionPreferredGroupName,
+		"type":      "url-test",
+		"url":       pickTestURL(cfg.ProxyGroup),
+		"interval":  300,
+		"tolerance": 50,
+		"proxies":   candidates,
+	}
+}
+
+// patchRegionFilter 剔除自动测速组里的假节点，并按地区勾选造一个优选组。
+// 它必须注册在 validConfig 之前：这样配置校验（以及后续 ParseRawConfig、
+// hub.ApplyConfig）看到的就是修正后的最终 proxy-groups，不会出现「校验时
+// 一个样、运行时另一个样」的错位。
+func patchRegionFilter(cfg *config.RawConfig, _ string) error {
+	regions := parseRegionFilter(readRegionFilter())
+	groupNames := groupNameSet(cfg.ProxyGroup)
+
+	for _, group := range cfg.ProxyGroup {
+		groupType, _ := group["type"].(string)
+		if !proxyGroupTypeAuto[groupType] {
+			continue // select / relay / 取不到类型：一律不动
+		}
+
+		proxies := proxyNamesOf(group)
+		if len(proxies) == 0 {
+			continue
+		}
+
+		filtered := make([]any, 0, len(proxies))
+		for _, item := range proxies {
+			name, ok := item.(string)
+			if !ok {
+				filtered = append(filtered, item) // 非字符串原样保留
+				continue
+			}
+			// 指向其他组的引用必须保留：删了会让组失去可选项。
+			if groupNames[name] {
+				filtered = append(filtered, item)
+				continue
+			}
+			if isFakeProxyName(name) {
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+
+		// 全被剔光说明判定过于激进（或该组本来就是全假节点），保留原样。
+		if len(filtered) == 0 {
+			continue
+		}
+
+		group["proxies"] = filtered
+	}
+
+	// 造地区优选组并插到最前面，让首页默认就用它。
+	if regionGroup := buildRegionGroup(cfg, regions); regionGroup != nil {
+		cfg.ProxyGroup = append([]map[string]any{regionGroup}, cfg.ProxyGroup...)
+	}
 
 	return nil
 }
