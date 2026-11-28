@@ -73,3 +73,7 @@ google-services.json
 # 构建产物双保险（build/ 已覆盖产物目录，这里兜住被拷出来的包）
 *.apk
 *.aab
+
+# 本地调试临时产物（截图与 UI dump，勿入库）
+_tmp*.png
+_u*.xml

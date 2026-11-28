@@ -3,6 +3,7 @@ package com.github.kr328.clash.design.view
 import android.content.Context
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
+import android.view.View
 import androidx.annotation.AttrRes
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.databinding.ComponentLargeActionLabelBinding
@@ -23,10 +24,22 @@ class LargeActionCard @JvmOverloads constructor(
             binding.textView.text = value
         }
 
+    /** 第二行（如节点名 / 配置名）。空时整行隐藏，不占位。 */
     var subtext: CharSequence?
         get() = binding.subtextView.text
         set(value) {
             binding.subtextView.text = value
+            binding.subtextView.visibility =
+                if (value.isNullOrBlank()) View.GONE else View.VISIBLE
+        }
+
+    /** 第三行（如已转发流量 / 剩余流量·到期）。空时整行隐藏，不占位。 */
+    var subtext2: CharSequence?
+        get() = binding.subtext2View.text
+        set(value) {
+            binding.subtext2View.text = value
+            binding.subtext2View.visibility =
+                if (value.isNullOrBlank()) View.GONE else View.VISIBLE
         }
 
     var icon: Drawable?
@@ -52,6 +65,7 @@ class LargeActionCard @JvmOverloads constructor(
                 icon = getDrawable(R.styleable.LargeActionCard_icon)
                 text = getString(R.styleable.LargeActionCard_text)
                 subtext = getString(R.styleable.LargeActionCard_subtext)
+                subtext2 = getString(R.styleable.LargeActionCard_subtext2)
             } finally {
                 recycle()
             }

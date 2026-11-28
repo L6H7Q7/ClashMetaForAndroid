@@ -53,6 +53,9 @@
     <string name="new_profile">新設定檔</string>
     <string name="not_selected">未選擇</string>
     <string name="not_selected_proxy">未選擇節點</string>
+    <string name="proxy_direct">直連（DIRECT）</string>
+    <string name="format_profile_subscription">剩餘 %1$s · %2$s 到期</string>
+    <string name="global_mode_hint">全域模式 · 預設直連，可在「代理」頁選擇節點</string>
     <string name="ok">確認</string>
     <string name="profile">設定檔</string>
     <string name="profile_name">設定檔名稱</string>

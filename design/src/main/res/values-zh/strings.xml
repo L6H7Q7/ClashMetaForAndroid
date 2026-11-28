@@ -57,6 +57,9 @@
     <string name="new_profile">新配置</string>
     <string name="not_selected">未选择</string>
     <string name="not_selected_proxy">未选择节点</string>
+    <string name="proxy_direct">直连（DIRECT）</string>
+    <string name="format_profile_subscription">剩余 %1$s · %2$s 到期</string>
+    <string name="global_mode_hint">全局模式 · 默认直连，可在「代理」页选择节点</string>
     <string name="ok">确认</string>
     <string name="profile">配置</string>
     <string name="profile_name">配置名称</string>

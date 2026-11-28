@@ -11,6 +11,9 @@
     <string name="proxy_empty_tips">表示するグループがありません</string>
     <string name="profiles">プロファイル</string>
     <string name="not_selected">未選択</string>
+    <string name="proxy_direct">ダイレクト（DIRECT）</string>
+    <string name="format_profile_subscription">残り %1$s · %2$s まで</string>
+    <string name="global_mode_hint">グローバルモード · デフォルトはダイレクトです。プロキシページでノードを選択してください</string>
     <string name="format_profile_activated">%sがアクティベートされました</string>
     <string name="logs">ログ</string>
     <string name="settings">設定</string>

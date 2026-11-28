@@ -12,6 +12,9 @@
 
     <string name="profiles">Профили</string>
     <string name="not_selected">Не выбран</string>
+    <string name="proxy_direct">Прямой (DIRECT)</string>
+    <string name="format_profile_subscription">Осталось %1$s · истекает %2$s</string>
+    <string name="global_mode_hint">Глобальный режим · По умолчанию прямой, выберите узел на странице «Прокси»</string>
     <string name="format_profile_activated">%s активирован</string>
 
     <string name="logs">Логи</string>

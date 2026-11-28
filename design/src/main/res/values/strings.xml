@@ -18,7 +18,10 @@
     <string name="profiles">Profiles</string>
     <string name="not_selected">Not selected</string>
     <string name="not_selected_proxy">No node selected</string>
+    <string name="proxy_direct">Direct (DIRECT)</string>
     <string name="format_profile_activated">%s Activated</string>
+    <string name="format_profile_subscription">%1$s left · expires %2$s</string>
+    <string name="global_mode_hint">Global Mode · DIRECT by default, pick a node on the Proxy page</string>
 
     <string name="logs">Logs</string>
     <string name="settings">Settings</string>

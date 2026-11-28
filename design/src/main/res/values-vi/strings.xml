@@ -123,6 +123,7 @@
     <string name="format_minutes_ago">%d phút trước</string>
     <string name="format_months_ago">%d tháng trước</string>
     <string name="format_profile_activated">%s đang sử dụng</string>
+    <string name="format_profile_subscription">Còn %1$s · hết hạn %2$s</string>
     <string name="format_provider_type">%1$s(%2$s)</string>
     <string name="format_traffic_forwarded">%s được sử dụng</string>
     <string name="format_type_unsaved">%s (Chưa lưu)</string>
@@ -136,6 +137,7 @@
     <string name="github_issues">Sự cố trên Github</string>
     <string name="github_releases">Bản phát hành trên Github</string>
     <string name="global_mode">Chế độ toàn cầu</string>
+    <string name="global_mode_hint">Chế độ toàn cầu · Mặc định trực tiếp, chọn nút trong trang Proxy</string>
     <string name="help">Trợ giúp</string>
     <string name="history">Lịch sử</string>
     <string name="hosts">Hosts</string>
@@ -193,6 +195,7 @@
     <string name="provider_files">Tệp nhà cung cấp</string>
     <string name="providers">Nhà cung cấp</string>
     <string name="proxy">Proxy</string>
+    <string name="proxy_direct">Trực tiếp (DIRECT)</string>
     <string name="proxy_empty_tips">Không có nhóm nào được hiển thị</string>
     <string name="recently">Vừa xong</string>
     <string name="redirect_port">Cổng Redirect</string>

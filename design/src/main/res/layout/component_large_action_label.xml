@@ -14,24 +14,42 @@
             android:layout_height="@dimen/large_item_header_component_size"
             android:layout_marginHorizontal="@dimen/large_item_header_margin_horizontal" />
 
+        <!-- 文字区：三行左对齐（标题 / 第二行 / 第三行），三行共用同一左边距，靠布局自然对齐 -->
         <LinearLayout
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="@dimen/large_item_tailing_margin_horizontal"
+            android:layout_weight="1"
             android:orientation="vertical">
 
+            <!-- 第一行：标题，如「运行中」「配置」 -->
             <TextView
                 android:id="@+id/text_view"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:textAppearance="@style/TextAppearance.MaterialComponents.Body1" />
 
+            <!-- 第二行：节点名 / 配置名。不省略，放不下自动换行 -->
             <TextView
                 android:id="@+id/subtext_view"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/large_item_text_margin"
+                android:ellipsize="end"
+                android:maxLines="4"
                 android:textAppearance="@style/TextAppearance.MaterialComponents.Body2" />
+
+            <!-- 第三行：已转发流量 / 剩余流量·到期。字号再小一级，无内容时隐藏 -->
+            <TextView
+                android:id="@+id/subtext2_view"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/large_item_text2_margin"
+                android:maxLines="2"
+                android:textAppearance="@style/TextAppearance.MaterialComponents.Caption"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 </layout>

@@ -11,6 +11,9 @@
     <string name="proxy_empty_tips">표시할 그룹이 없습니다.</string>
     <string name="profiles">구성 목록</string>
     <string name="not_selected">선택되지 않음</string>
+    <string name="proxy_direct">다이렉트 (DIRECT)</string>
+    <string name="format_profile_subscription">남은 %1$s · %2$s 만료</string>
+    <string name="global_mode_hint">글로벌 모드 · 기본값은 다이렉트이며, 프록시 페이지에서 노드를 선택할 수 있습니다</string>
     <string name="format_profile_activated">%s 활성화됨</string>
     <string name="logs">로그</string>
     <string name="settings">설정</string>

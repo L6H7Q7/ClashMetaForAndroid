@@ -24,6 +24,7 @@ import com.github.kr328.clash.util.withProfile
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.bridge.*
 import com.github.kr328.clash.core.model.ProxySort
+import com.github.kr328.clash.core.model.TunnelState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.select
@@ -31,7 +32,21 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import com.github.kr328.clash.design.R as DesignR
 
+/** 节点名递归下钻的最大层数，防止策略组互相引用造成死循环 */
+private const val MAX_PROXY_DEPTH = 8
+
+/** 订阅里混在节点列表中的“假节点”关键字，命中一律视为无效 */
+private val FAKE_PROXY_NAME_KEYWORDS = listOf(
+    "剩余流量",
+    "套餐到期",
+    "建议每日更新",
+    "有异常请重启",
+    "距离下次重置",
+)
+
 class MainActivity : BaseActivity<MainDesign>() {
+    private data class ActiveProxy(val group: String?, val node: String?)
+
     override suspend fun main() {
         val design = MainDesign(this)
 
@@ -95,6 +110,8 @@ class MainActivity : BaseActivity<MainDesign>() {
                     }
 
                     design.setMode(mode)
+                    // 模式切换后立即刷新一次，避免代理卡片/节点名沿用到切换前的状态
+                    design.fetch()
                 }
                 if (clashRunning) {
                     ticker.onReceive {
@@ -119,24 +136,72 @@ class MainActivity : BaseActivity<MainDesign>() {
         setHasProviders(providers.isNotEmpty())
 
         withProfile {
-            setProfileName(queryActive()?.name)
+            val active = queryActive()
+
+            setProfileName(active?.name)
+            setProfileSubscription(
+                total = active?.total ?: 0L,
+                used = (active?.upload ?: 0L) + (active?.download ?: 0L),
+                expire = active?.expire ?: 0L
+            )
         }
 
-        setProxyName(queryActiveProxyName())
+        val active = queryActiveProxy(state.mode)
+
+        setProxyName(active.group)
+        setProxyNodeName(active.node)
     }
 
-    private suspend fun queryActiveProxyName(): String? {
-        if (!clashRunning)
-            return null
+    /**
+     * 取当前出口。
+     * group：第一层策略组名（代理卡片副标题用）
+     * node：沿 now 递归下钻后的真实节点名（运行卡片右侧用），下钻失败/假节点/超深度时回退为 group
+     */
+    private suspend fun queryActiveProxy(mode: TunnelState.Mode): ActiveProxy {
+        if (!clashRunning || mode == TunnelState.Mode.Direct)
+            return ActiveProxy(null, null)
 
-        val name = withClash {
-            val groups = queryProxyGroupNames(false)
+        return withClash {
+            val groups = runCatching { queryProxyGroupNames(false) }.getOrNull().orEmpty()
             val group = groups.firstOrNull { it == "GLOBAL" } ?: groups.firstOrNull()
+                ?: return@withClash ActiveProxy(null, null)
 
-            group?.let { queryProxyGroup(it, ProxySort.Default).now }
-        } ?: return null
+            var current = runCatching { queryProxyGroup(group, ProxySort.Default) }.getOrNull()
+                ?: return@withClash ActiveProxy(group, group)
 
-        return name.takeIf { it.isNotBlank() && it != "?" }
+            val visited = mutableSetOf(group)
+
+            var depth = 0
+            while (depth < MAX_PROXY_DEPTH) {
+                val now = current.now
+
+                if (isFakeProxyName(now))
+                    return@withClash ActiveProxy(group, group)
+
+                val nested = current.proxies.firstOrNull { it.name == now }?.isGroup == true
+
+                if (!nested)
+                    return@withClash ActiveProxy(group, now.takeIf { it.isNotBlank() && it != "?" } ?: group)
+
+                if (!visited.add(now))
+                    return@withClash ActiveProxy(group, group)
+
+                current = runCatching { queryProxyGroup(now, ProxySort.Default) }.getOrNull()
+                    ?: return@withClash ActiveProxy(group, group)
+
+                depth++
+            }
+
+            ActiveProxy(group, group)
+        }
+    }
+
+    /** 订阅里混在节点列表中的“假节点”（流量/到期提示），命中即视为取不到真实节点 */
+    private fun isFakeProxyName(name: String?): Boolean {
+        if (name.isNullOrBlank() || name == "?")
+            return true
+
+        return FAKE_PROXY_NAME_KEYWORDS.any { name.contains(it) }
     }
 
     private suspend fun MainDesign.fetchTraffic() {

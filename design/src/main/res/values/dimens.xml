@@ -33,6 +33,8 @@
     <dimen name="large_item_header_layout_size">70dp</dimen>
     <dimen name="large_item_tailing_margin_horizontal">20dp</dimen>
     <dimen name="large_item_text_margin">5dp</dimen>
+    <!-- 第二行 → 第三行间距（第三行字号更小，间距相应收窄） -->
+    <dimen name="large_item_text2_margin">3dp</dimen>
 
     <!--  Common Item  -->
     <dimen name="item_min_height">75dp</dimen>

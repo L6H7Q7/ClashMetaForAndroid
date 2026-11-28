@@ -9,6 +9,7 @@
     <attr name="enabled" format="boolean" />
     <attr name="text" format="string" />
     <attr name="subtext" format="string" />
+    <attr name="subtext2" format="string" />
     <attr name="icon" format="reference" />
     <attr name="color" format="color" />
     <attr name="placeholder" format="string" />
@@ -17,6 +18,7 @@
     <declare-styleable name="LargeActionCard">
         <attr name="text" />
         <attr name="subtext" />
+        <attr name="subtext2" />
         <attr name="icon" />
     </declare-styleable>
 
