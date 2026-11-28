@@ -5,7 +5,8 @@ import com.github.kr328.clash.common.util.setUUID
 import com.github.kr328.clash.common.util.uuid
 import com.github.kr328.clash.design.PropertiesDesign
 import com.github.kr328.clash.design.ui.ToastDuration
-import com.github.kr328.clash.design.util.showExceptionToast
+import com.github.kr328.clash.design.util.showMessageDialog
+import com.github.kr328.clash.log.AppDiagnostics
 import com.github.kr328.clash.service.model.Profile
 import com.github.kr328.clash.util.withProfile
 import kotlinx.coroutines.coroutineScope
@@ -108,7 +109,19 @@ class PropertiesActivity : BaseActivity<PropertiesDesign>() {
 
                     finish()
                 } catch (e: Exception) {
-                    showExceptionToast(e)
+                    val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+
+                    // 写进「日志」页读的那个日志文件，用户可自行复查
+                    AppDiagnostics.record(
+                        this@PropertiesActivity,
+                        getString(R.string.profile_import_failed_log, profile.source, reason)
+                    )
+
+                    // 失败必须让用户看到真实原因，不能再静默退回表单
+                    showMessageDialog(
+                        getString(R.string.profile_import_failed),
+                        getString(R.string.profile_import_failed_message, reason)
+                    )
                 }
             }
         }

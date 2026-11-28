@@ -132,7 +132,10 @@ class FilesActivity : BaseActivity<FilesDesign>() {
             val list = client.list(documentId)
             val config = list.firstOrNull { it.id.endsWith("config.yaml") }
 
-            if (config == null || config.size > 0) list else listOf(config)
+            // config.yaml 为 0 字节，说明这份配置还没成功导入过，磁盘上根本没有这个文件
+            // （FilesProvider 只按路径映射，不判断存在性）。以前这里会把这条空记录单独显示出来，
+            // 用户看到的就是「只留下一个 0 字节的配置文件.yaml」。这里直接不展示。
+            if (config == null || config.size > 0) list else emptyList()
         } else {
             client.list(documentId)
         }

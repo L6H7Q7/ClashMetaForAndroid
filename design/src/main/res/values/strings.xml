@@ -374,4 +374,7 @@
     <string name="shortcut_start_long">Start Clash service</string>
     <string name="shortcut_stop_short">Stop Clash</string>
     <string name="shortcut_stop_long">Stop Clash service</string>
+    <string name="profile_import_failed">Import profile failed</string>
+    <string name="profile_import_failed_message">Reason: %1$s\n\nMake sure this address can be reached directly from your phone. If it keeps failing, download the profile to your phone and import it from a file instead.</string>
+    <string name="profile_import_failed_log">Import profile from %1$s failed: %2$s</string>
 </resources>

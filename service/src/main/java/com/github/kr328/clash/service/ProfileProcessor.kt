@@ -20,6 +20,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.*
 import java.util.concurrent.TimeUnit
 
@@ -48,7 +49,23 @@ object ProfileProcessor {
                 Clash.setAgeSecretKey(snapshot.ageSecretKey?.takeIf { it.isNotBlank() })
 
                 val force = snapshot.type != Profile.Type.File
-                val subscriptionInfo = fetchProfile(context, snapshot.source, force, callback)
+                val subscriptionInfo = try {
+                    fetchProfile(context, snapshot.source, force, callback)
+                } catch (e: Exception) {
+                    // 下载 / 校验失败：本次导入什么都没拿到，清理临时目录，
+                    // 并删掉 pending 里那个 0 字节的 config.yaml 占位文件，
+                    // 避免在用户配置目录里留下一个空的「配置文件.yaml」。
+                    val failure = describeFetchFailure(context.processingDir.resolve("config.yaml"), e)
+
+                    context.processingDir.deleteRecursively()
+
+                    context.pendingDir.resolve(snapshot.uuid.toString())
+                        .resolve("config.yaml")
+                        .takeIf { it.length() == 0L }
+                        ?.delete()
+
+                    throw IllegalStateException(failure)
+                }
 
                 profileLock.withLock {
                     if (PendingDao().queryByUUID(snapshot.uuid) == snapshot) {
@@ -143,20 +160,27 @@ object ProfileProcessor {
         var subscriptionInfo: FetchStatus? = null
         var cb = callback
 
-        Clash.fetchAndValid(context.processingDir, source, force) {
-            if (it.action == FetchStatus.Action.SubscriptionInfo) {
-                subscriptionInfo = it
-                return@fetchAndValid
-            }
+        try {
+            Clash.fetchAndValid(context.processingDir, source, force) {
+                if (it.action == FetchStatus.Action.SubscriptionInfo) {
+                    subscriptionInfo = it
+                    return@fetchAndValid
+                }
 
-            try {
-                cb?.updateStatus(it)
-            } catch (e: Exception) {
-                cb = null
+                try {
+                    cb?.updateStatus(it)
+                } catch (e: Exception) {
+                    cb = null
 
-                Log.w("Report fetch status: $e", e)
-            }
-        }.await()
+                    Log.w("Report fetch status: $e", e)
+                }
+            }.await()
+        } catch (e: Exception) {
+            // 内核只把错误字符串经 Binder 抛回来，这里补一条日志，便于定位到底失败在哪一步
+            Log.e("Fetch profile from $source failed: ${e.message}", e)
+
+            throw e
+        }
 
         return subscriptionInfo
     }
@@ -216,6 +240,36 @@ object ProfileProcessor {
 
             interval != 0L && TimeUnit.MILLISECONDS.toMinutes(interval) < 15 -> throw IllegalArgumentException("Invalid interval")
         }
+    }
+
+    /**
+     * 内核只把错误字符串抛回来，看不出到底是网络断了、超时，还是下到了一个错误页。
+     * 这里读一下落盘内容做二次判断：如果拿到的是 HTML（Cloudflare 拦截页、404 页、订阅过期页），
+     * 就把 yaml 解析错误翻译成用户能看懂的话。
+     */
+    private fun describeFetchFailure(configFile: File, e: Exception): String {
+        val message = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+
+        val head = try {
+            if (configFile.isFile) {
+                configFile.inputStream().use { stream ->
+                    val buffer = ByteArray(512)
+                    val read = stream.read(buffer)
+
+                    if (read > 0) String(buffer, 0, read, Charsets.UTF_8) else ""
+                }
+            } else {
+                ""
+            }
+        } catch (t: Exception) {
+            ""
+        }
+
+        if (head.contains("<!doctype", ignoreCase = true) || head.contains("<html", ignoreCase = true)) {
+            return "服务器返回的是网页而不是 Clash 配置（通常是 HTTP 404 / 403，或者订阅链接已失效）。原始错误：$message"
+        }
+
+        return message
     }
 
 }

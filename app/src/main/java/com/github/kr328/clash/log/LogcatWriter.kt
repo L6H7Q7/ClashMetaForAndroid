@@ -9,7 +9,8 @@ import java.io.FileWriter
 
 class LogcatWriter(context: Context) : AutoCloseable {
     private val file = LogFile.generate()
-    private val writer = BufferedWriter(FileWriter(context.logsDir.resolve(file.fileName)))
+    // append 模式：AppDiagnostics 会把失败原因追加到同一个文件，两个写入方不能互相截断
+    private val writer = BufferedWriter(FileWriter(context.logsDir.resolve(file.fileName), true))
 
     override fun close() {
         writer.close()

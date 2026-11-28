@@ -56,9 +56,28 @@ dependencies {
     implementation(libs.kotlin.serialization.json)
 }
 
+// 修复：Android 上 Go 的 x509.SystemCertPool() 读不到任何系统根证书
+// （Go 在 linux 下只找 /etc/ssl/certs/ca-certificates.crt、/etc/pki/... 这些路径，Android 上全部不存在），
+// 而仓库里 component/ca/ca-certificates.crt 是 0 字节占位文件，
+// 于是 ca.initializeCertPool() 得到的证书池是空的 —— 所有 HTTPS 请求都会以
+// "x509: certificate signed by unknown authority" 失败（表现就是订阅链接导入不了，http 却能导入）。
+// 这里在 Go 编译前把完整的 CA bundle 注入到 embed 位置，等价于官方 CI 的做法。
+val caBundleSource = rootProject.file("gradle/ca-certificates.crt")
+val caCertificatesDir = file("src/foss/golang/clash/component/ca")
+
+val installCaCertificates by tasks.registering(Copy::class) {
+    onlyIf { caBundleSource.exists() }
+    from(caBundleSource)
+    into(caCertificatesDir)
+    rename { "ca-certificates.crt" }
+}
+
 afterEvaluate {
     tasks.withType(GolangBuildTask::class.java).forEach {
         it.inputs.dir(golangSource)
+        // 证书内容变了也要重新编 libclash.so，否则 embed 的还是旧的空文件
+        it.inputs.dir(caCertificatesDir)
+        it.dependsOn(installCaCertificates)
     }
 }
 
