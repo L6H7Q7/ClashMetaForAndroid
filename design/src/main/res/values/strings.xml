@@ -17,6 +17,7 @@
 
     <string name="profiles">Profiles</string>
     <string name="not_selected">Not selected</string>
+    <string name="not_selected_proxy">No node selected</string>
     <string name="format_profile_activated">%s Activated</string>
 
     <string name="logs">Logs</string>

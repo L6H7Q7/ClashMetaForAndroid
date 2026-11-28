@@ -52,6 +52,7 @@
     <string name="network">網絡</string>
     <string name="new_profile">新配置</string>
     <string name="not_selected">未選擇</string>
+    <string name="not_selected_proxy">未選擇節點</string>
     <string name="ok">確認</string>
     <string name="profile">配置</string>
     <string name="profile_name">配置名稱</string>

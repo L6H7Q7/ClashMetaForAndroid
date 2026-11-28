@@ -21,7 +21,9 @@ import com.github.kr328.clash.util.startClashService
 import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
+import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.bridge.*
+import com.github.kr328.clash.core.model.ProxySort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.select
@@ -79,6 +81,21 @@ class MainActivity : BaseActivity<MainDesign>() {
                             design.showAbout(queryAppVersionName())
                     }
                 }
+                design.modeRequests.onReceive {
+                    val mode = it
+
+                    design.showToast(DesignR.string.mode_switch_tips, ToastDuration.Long)
+
+                    withClash {
+                        val sessionOverride = queryOverride(Clash.OverrideSlot.Session)
+
+                        sessionOverride.mode = mode
+
+                        patchOverride(Clash.OverrideSlot.Session, sessionOverride)
+                    }
+
+                    design.setMode(mode)
+                }
                 if (clashRunning) {
                     ticker.onReceive {
                         design.fetchTraffic()
@@ -104,6 +121,22 @@ class MainActivity : BaseActivity<MainDesign>() {
         withProfile {
             setProfileName(queryActive()?.name)
         }
+
+        setProxyName(queryActiveProxyName())
+    }
+
+    private suspend fun queryActiveProxyName(): String? {
+        if (!clashRunning)
+            return null
+
+        val name = withClash {
+            val groups = queryProxyGroupNames(false)
+            val group = groups.firstOrNull { it == "GLOBAL" } ?: groups.firstOrNull()
+
+            group?.let { queryProxyGroup(it, ProxySort.Default).now }
+        } ?: return null
+
+        return name.takeIf { it.isNotBlank() && it != "?" }
     }
 
     private suspend fun MainDesign.fetchTraffic() {
