@@ -289,4 +289,20 @@
     <string name="profile_import_failed">导入配置失败</string>
     <string name="profile_import_failed_message">失败原因：%1$s\n\n请确认手机能直接访问这个地址。如果多次失败，可以先把订阅文件下载到手机里，再用「从文件导入」。</string>
     <string name="profile_import_failed_log">从 %1$s 导入配置失败：%2$s</string>
+
+    <!-- 地区偏好：勾选后由内核在加载配置时生成「🌏 地区优选」组 -->
+    <string name="region_preference">地区偏好</string>
+    <string name="region_category">优先地区</string>
+    <string name="region_preference_tips"><![CDATA[加载配置时自动创建一个 <strong>🌏 地区优选</strong> 组，只包含所选地区的真实节点，并自动测速挑最快的。全部不勾选则不改动原有分组。]]></string>
+    <string name="region_hong_kong">香港</string>
+    <string name="region_taiwan">台湾</string>
+    <string name="region_japan">日本</string>
+    <string name="region_singapore">新加坡</string>
+    <string name="region_united_states">美国</string>
+    <string name="region_korea">韩国</string>
+    <string name="region_united_kingdom">英国</string>
+    <string name="region_germany">德国</string>
+    <string name="region_france">法国</string>
+    <string name="region_netherlands">荷兰</string>
+    <string name="region_thailand">泰国</string>
 </resources>

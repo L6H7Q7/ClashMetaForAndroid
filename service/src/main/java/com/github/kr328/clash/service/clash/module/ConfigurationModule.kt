@@ -57,6 +57,26 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
 
                 Clash.setAgeSecretKey(active.ageSecretKey?.takeIf { it.isNotBlank() })
 
+                // 把地区偏好注入 session override。
+                //
+                // 为什么必须在这里做：ClashRuntime 在启动与销毁时都会调用
+                // clearOverride(Session)，所以界面上写进 session 的任何内容在 VPN
+                // 重启后都会丢失。而 Go 侧 patchRegionFilter 正是在 Clash.load()
+                // 触发的配置处理链里读取该字段，因此注入点必须紧挨 load 之前。
+                //
+                // 未勾选任何地区时写入 null：Go 侧看到空值仍会剔除自动组里的假节点，
+                // 只是不新增「🌏 地区优选」组，行为等同于「未启用地区优选」。
+                run {
+                    val regionFilter = store.regionFilter.trim()
+                    val sessionOverride = Clash.queryOverride(Clash.OverrideSlot.Session)
+
+                    if (sessionOverride.regionFilter != regionFilter.takeIf { it.isNotEmpty() }) {
+                        sessionOverride.regionFilter = regionFilter.takeIf { it.isNotEmpty() }
+
+                        Clash.patchOverride(Clash.OverrideSlot.Session, sessionOverride)
+                    }
+                }
+
                 Clash.load(service.importedDir.resolve(active.uuid.toString())).await()
 
                 val remove = SelectionDao().querySelections(active.uuid)

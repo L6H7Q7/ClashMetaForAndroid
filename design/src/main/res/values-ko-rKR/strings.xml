@@ -269,4 +269,20 @@
     <string name="override_destination">Override Destination</string>
     <string name="import_from_qr_no_permission">카메라 접근이 제한되었습니다. 설정에서 허용해 주세요.</string>
     <string name="import_from_qr_exception">처리되지 않은 시스템 예외가 발생했습니다.</string>
+
+    <!-- 지역 우선: 선택한 지역만 담은 그룹을 설정 로드 시 생성한다 -->
+    <string name="region_preference">지역 우선 설정</string>
+    <string name="region_category">우선 지역</string>
+    <string name="region_preference_tips"><![CDATA[설정을 불러올 때 선택한 지역의 실제 노드만 포함하는 <strong>🌏 지역 우선</strong> 그룹을 자동으로 만들고, 자동 측정으로 가장 빠른 노드를 고릅니다. 모두 선택하지 않으면 기존 그룹을 변경하지 않습니다.]]></string>
+    <string name="region_hong_kong">홍콩</string>
+    <string name="region_taiwan">대만</string>
+    <string name="region_japan">일본</string>
+    <string name="region_singapore">싱가포르</string>
+    <string name="region_united_states">미국</string>
+    <string name="region_korea">한국</string>
+    <string name="region_united_kingdom">영국</string>
+    <string name="region_germany">독일</string>
+    <string name="region_france">프랑스</string>
+    <string name="region_netherlands">네덜란드</string>
+    <string name="region_thailand">태국</string>
 </resources>

@@ -269,4 +269,20 @@
     <string name="override_destination">Override Destination</string>
     <string name="import_from_qr_no_permission">カメラのアクセスが制限されています。設定から有効にしてください。</string>
     <string name="import_from_qr_exception">システムで予期しない例外が発生しました。</string>
+
+    <!-- 地域優先：選択した地域だけを含むグループを読み込み時に生成する -->
+    <string name="region_preference">地域の優先設定</string>
+    <string name="region_category">優先地域</string>
+    <string name="region_preference_tips"><![CDATA[設定を読み込むとき、選択した地域の実在ノードだけを含む <strong>🌏 地域優先</strong> グループを自動作成し、自動計測で最速のものを選びます。すべて未選択の場合は既存のグループを変更しません。]]></string>
+    <string name="region_hong_kong">香港</string>
+    <string name="region_taiwan">台湾</string>
+    <string name="region_japan">日本</string>
+    <string name="region_singapore">シンガポール</string>
+    <string name="region_united_states">アメリカ</string>
+    <string name="region_korea">韓国</string>
+    <string name="region_united_kingdom">イギリス</string>
+    <string name="region_germany">ドイツ</string>
+    <string name="region_france">フランス</string>
+    <string name="region_netherlands">オランダ</string>
+    <string name="region_thailand">タイ</string>
 </resources>

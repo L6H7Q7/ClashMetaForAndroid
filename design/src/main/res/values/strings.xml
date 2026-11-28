@@ -380,4 +380,20 @@
     <string name="profile_import_failed">Import profile failed</string>
     <string name="profile_import_failed_message">Reason: %1$s\n\nMake sure this address can be reached directly from your phone. If it keeps failing, download the profile to your phone and import it from a file instead.</string>
     <string name="profile_import_failed_log">Import profile from %1$s failed: %2$s</string>
+
+    <!-- Region preference：勾选地区后由内核在加载配置时生成「🌏 地区优选」组 -->
+    <string name="region_preference">Region Preference</string>
+    <string name="region_category">Preferred Regions</string>
+    <string name="region_preference_tips"><![CDATA[When a profile loads, a <strong>🌏 Region Preferred</strong> group is created from the real nodes of the selected regions and picks the fastest automatically. Leave every region off to keep the original groups untouched.]]></string>
+    <string name="region_hong_kong">Hong Kong</string>
+    <string name="region_taiwan">Taiwan</string>
+    <string name="region_japan">Japan</string>
+    <string name="region_singapore">Singapore</string>
+    <string name="region_united_states">United States</string>
+    <string name="region_korea">South Korea</string>
+    <string name="region_united_kingdom">United Kingdom</string>
+    <string name="region_germany">Germany</string>
+    <string name="region_france">France</string>
+    <string name="region_netherlands">Netherlands</string>
+    <string name="region_thailand">Thailand</string>
 </resources>

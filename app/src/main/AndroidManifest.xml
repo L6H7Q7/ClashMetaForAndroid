@@ -168,6 +168,11 @@
             android:exported="false"
             android:label="@string/override" />
         <activity
+            android:name=".RegionSettingsActivity"
+            android:configChanges="uiMode"
+            android:exported="false"
+            android:label="@string/region_preference" />
+        <activity
             android:name=".MetaFeatureSettingsActivity"
             android:configChanges="uiMode"
             android:exported="false"

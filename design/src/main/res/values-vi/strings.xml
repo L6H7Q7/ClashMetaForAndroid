@@ -256,4 +256,20 @@
     <string name="import_from_qr">Nhập từ Mã QR</string>
     <string name="import_from_qr_no_permission">Quyền truy cập camera bị hạn chế. Vui lòng bật trong Cài đặt.</string>
     <string name="import_from_qr_exception">Đã xảy ra ngoại lệ hệ thống không xử lý được.</string>
+
+    <!-- Ưu tiên khu vực: tạo nhóm chỉ chứa nút thật của khu vực đã chọn khi tải cấu hình -->
+    <string name="region_preference">Ưu tiên khu vực</string>
+    <string name="region_category">Khu vực ưu tiên</string>
+    <string name="region_preference_tips"><![CDATA[Khi tải cấu hình, một nhóm <strong>🌏 Ưu tiên khu vực</strong> sẽ được tạo chỉ gồm các nút thật của khu vực đã chọn và tự động chọn nút nhanh nhất. Nếu không chọn khu vực nào, các nhóm gốc được giữ nguyên.]]></string>
+    <string name="region_hong_kong">Hồng Kông</string>
+    <string name="region_taiwan">Đài Loan</string>
+    <string name="region_japan">Nhật Bản</string>
+    <string name="region_singapore">Singapore</string>
+    <string name="region_united_states">Hoa Kỳ</string>
+    <string name="region_korea">Hàn Quốc</string>
+    <string name="region_united_kingdom">Vương quốc Anh</string>
+    <string name="region_germany">Đức</string>
+    <string name="region_france">Pháp</string>
+    <string name="region_netherlands">Hà Lan</string>
+    <string name="region_thailand">Thái Lan</string>
 </resources>

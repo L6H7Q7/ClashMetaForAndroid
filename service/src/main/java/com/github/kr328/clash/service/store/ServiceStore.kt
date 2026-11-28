@@ -65,4 +65,12 @@ class ServiceStore(context: Context) {
         key = "dynamic_notification",
         defaultValue = true
     )
+
+    // 地区偏好：逗号分隔的中文地区名（如 "美国,日本"），空字符串表示一个地区都没勾。
+    // ConfigurationModule 在每次加载配置前把它注入 session override 的
+    // region-filter 字段，Go 侧据此生成「🌏 地区优选」组。
+    var regionFilter by store.string(
+        key = "region_filter",
+        defaultValue = ""
+    )
 }

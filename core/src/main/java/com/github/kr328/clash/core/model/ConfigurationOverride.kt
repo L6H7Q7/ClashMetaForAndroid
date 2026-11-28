@@ -79,6 +79,13 @@ data class ConfigurationOverride(
 
     @SerialName("geox-url")
     val geoxurl: GeoXUrl = GeoXUrl(),
+
+    // 地区偏好：逗号分隔的中文地区名，例如 "美国,日本"。
+    // Go 侧 patchRegionFilter 在配置加载时读取该字段，生成「🌏 地区优选」组；
+    // 为空（null）时 Go 侧只剔除假节点，不新增组。
+    // 该字段走 session override，不写进配置文件。
+    @SerialName("region-filter")
+    var regionFilter: String? = null,
 ) : Parcelable {
     @Serializable
     data class Dns(

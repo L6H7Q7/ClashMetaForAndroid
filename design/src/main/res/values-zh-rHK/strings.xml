@@ -267,4 +267,20 @@
     <string name="override_destination">Override Destination</string>
     <string name="import_from_qr_no_permission">相機權限受限，請前往設定開啟。</string>
     <string name="import_from_qr_exception">發生系統未知異常，操作失敗。</string>
+
+    <!-- 地區偏好：勾選後由內核在載入設定時建立「🌏 地區優選」群組 -->
+    <string name="region_preference">地區偏好</string>
+    <string name="region_category">優先地區</string>
+    <string name="region_preference_tips"><![CDATA[載入設定時會自動建立一個 <strong>🌏 地區優選</strong> 群組，只包含所選地區的真實節點，並自動測速挑選最快的。全部不勾選則不會改動原有分組。]]></string>
+    <string name="region_hong_kong">香港</string>
+    <string name="region_taiwan">台灣</string>
+    <string name="region_japan">日本</string>
+    <string name="region_singapore">新加坡</string>
+    <string name="region_united_states">美國</string>
+    <string name="region_korea">韓國</string>
+    <string name="region_united_kingdom">英國</string>
+    <string name="region_germany">德國</string>
+    <string name="region_france">法國</string>
+    <string name="region_netherlands">荷蘭</string>
+    <string name="region_thailand">泰國</string>
 </resources>
