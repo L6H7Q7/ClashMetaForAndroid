@@ -121,6 +121,8 @@
     <string name="interface_">Интерфейс</string>
     <string name="override">Переопределение</string>
 
+    <string name="auto_start">Автозапуск</string>
+    <string name="auto_start_summary">Подключаться автоматически при открытии приложения</string>
     <string name="auto_restart">Автоматический перезапуск</string>
     <string name="allow_clash_auto_restart">Разрешить Clash автоматически перезапускаться</string>
 

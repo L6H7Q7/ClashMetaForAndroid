@@ -71,6 +71,8 @@
     <string name="show_traffic">顯示流量</string>
     <string name="show_traffic_summary">在通知中自動刷新流量</string>
     <string name="allow_clash_auto_restart">允許 Clash 自動重啓</string>
+    <string name="auto_start">自動啟動</string>
+    <string name="auto_start_summary">開啟應用程式時自動連線</string>
     <string name="auto_restart">自動重啓</string>
     <string name="stopped">已停止</string>
     <string name="help">幫助</string>

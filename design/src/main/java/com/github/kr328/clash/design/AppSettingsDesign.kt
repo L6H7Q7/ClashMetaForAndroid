@@ -42,6 +42,13 @@ class AppSettingsDesign(
             category(R.string.behavior)
 
             switch(
+                value = uiStore::autoStart,
+                icon = R.drawable.ic_outline_check_circle,
+                title = R.string.auto_start,
+                summary = R.string.auto_start_summary,
+            )
+
+            switch(
                 value = behavior::autoRestart,
                 icon = R.drawable.ic_baseline_restore,
                 title = R.string.auto_restart,

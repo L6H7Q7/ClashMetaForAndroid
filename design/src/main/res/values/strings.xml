@@ -130,6 +130,8 @@
     <string name="interface_">Interface</string>
     <string name="override">Override</string>
 
+    <string name="auto_start">Auto Start</string>
+    <string name="auto_start_summary">Connect automatically when opening the app</string>
     <string name="auto_restart">Auto Restart</string>
     <string name="allow_clash_auto_restart">Allow clash auto restart</string>
 

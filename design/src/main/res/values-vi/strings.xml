@@ -52,6 +52,8 @@
     <string name="application_crashed">Ứng dụng bị dừng</string>
     <string name="at_least_15_minutes">Ít nhất 15 phút hoặc để trống</string>
     <string name="authentication">Xác thực</string>
+    <string name="auto_start">Tự động khởi động</string>
+    <string name="auto_start_summary">Tự động kết nối khi mở ứng dụng</string>
     <string name="auto_restart">Khởi động lại tự động</string>
     <string name="auto_update">Thời gian tự động cập nhật</string>
     <string name="auto_update_minutes">Tự động cập nhật (Phút)</string>

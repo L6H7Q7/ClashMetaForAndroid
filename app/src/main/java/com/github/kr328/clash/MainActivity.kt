@@ -74,7 +74,7 @@ class MainActivity : BaseActivity<MainDesign>() {
                                             Log.w("Startup subscription update could not be scheduled", it)
                                         }
                                     }
-                                    if (!clashRunning)
+                                    if (uiStore.autoStart && !clashRunning)
                                         design.startClash(active)
                                 }
                             }
