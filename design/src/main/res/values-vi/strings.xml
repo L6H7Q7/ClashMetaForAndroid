@@ -212,6 +212,8 @@
     <string name="rule">Quy tắc</string>
     <string name="rule_mode">Chế độ quy tắc</string>
     <string name="running">Đang kết nối</string>
+    <string name="connecting">Đang kết nối</string>
+    <string name="startup_updating">Đang cập nhật đăng ký</string>
     <string name="save">Lưu</string>
     <string name="script_mode">Chế độ tập lệnh</string>
     <string name="search">Tìm kiếm</string>
@@ -221,8 +223,8 @@
     <string name="service">Dịch vụ</string>
     <string name="settings">Cài đặt</string>
     <string name="should_not_be_blank">Không được để trống</string>
-    <string name="show_traffic">Hiển thị lưu lượng truy cập</string>
-    <string name="show_traffic_summary">Tự động làm mới lưu lượng truy cập trong thông báo</string>
+    <string name="show_traffic">Hiển thị lưu lượng còn lại</string>
+    <string name="show_traffic_summary">Hiển thị lưu lượng gói đăng ký còn lại trong thông báo</string>
     <string name="sideload_geoip">Sideload GEOIP</string>
     <string name="sideload_geoip_summary">Cơ sở dữ liệu GEOIP bên ngoài</string>
     <string name="silent">Im lặng</string>

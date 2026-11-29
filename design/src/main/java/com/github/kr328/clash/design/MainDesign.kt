@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import androidx.appcompat.widget.PopupMenu
 import com.github.kr328.clash.core.model.TunnelState
+import com.github.kr328.clash.core.util.formatSubscriptionBytes
 import com.github.kr328.clash.core.util.trafficTotal
 import com.github.kr328.clash.design.databinding.DesignMainBinding
 import com.github.kr328.clash.design.util.layoutInflater
@@ -70,25 +71,23 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
             return null
 
         val remain = (total - used).coerceAtLeast(0L)
-        val amount = formatBytes(remain)
+        val amount = formatSubscriptionBytes(remain)
         val expireText = SimpleDateFormat("MM-dd", Locale.getDefault()).format(Date(expire))
 
         return context.getString(R.string.format_profile_subscription, amount, expireText)
     }
 
-    private fun formatBytes(bytes: Long): String {
-        val gib = bytes.toDouble() / 1024 / 1024 / 1024
 
-        return when {
-            gib >= 1024 -> String.format(Locale.US, "%.2f TB", gib / 1024)
-            gib >= 1 -> String.format(Locale.US, "%.2f GB", gib)
-            else -> String.format(Locale.US, "%.0f MB", gib * 1024)
+    suspend fun setClashRunning(running: Boolean, connecting: Boolean) {
+        withContext(Dispatchers.Main) {
+            binding.clashRunning = running
+            binding.clashConnecting = connecting
         }
     }
 
-    suspend fun setClashRunning(running: Boolean) {
+    suspend fun setStartupUpdating(updating: Boolean) {
         withContext(Dispatchers.Main) {
-            binding.clashRunning = running
+            binding.startupUpdating = updating
         }
     }
 

@@ -82,7 +82,7 @@ func Parse(rawConfig *config.RawConfig) (*config.Config, error) {
 	return cfg, nil
 }
 
-func Load(path string) error {
+func Load(path string, waitForRegion bool) error {
 	rawCfg, err := UnmarshalAndPatch(path)
 	if err != nil {
 		log.Errorln("Load %s: %s", path, err.Error())
@@ -103,6 +103,9 @@ func Load(path string) error {
 	hub.ApplyConfig(cfg)
 
 	app.ApplySubtitlePattern(rawCfg.ClashForAndroid.UiSubtitlePattern)
+	if waitForRegion {
+		waitForPreferredStartup(cfg, rawCfg.ProxyGroup)
+	}
 
 	runtime.GC()
 

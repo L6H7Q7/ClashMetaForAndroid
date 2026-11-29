@@ -7,7 +7,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.VpnService
 import android.os.Binder
+import android.os.Build
 import android.os.IBinder
+import android.os.ResultReceiver
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -39,7 +41,7 @@ class ProfileWorker : BaseService() {
     private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val commandLock = Any()
     private val updateLock = Mutex()
-    private val pending = mutableSetOf<UUID?>()
+    private val pending = mutableMapOf<UUID?, MutableList<ResultReceiver>>()
     private var lastStartId = 0
     private var idleJob: Job? = null
 
@@ -67,7 +69,13 @@ class ProfileWorker : BaseService() {
             when (intent?.action) {
                 Intents.ACTION_PROFILE_REQUEST_UPDATE, Intents.ACTION_PROFILE_PERIODIC_UPDATE -> {
                     val periodic = intent.action == Intents.ACTION_PROFILE_PERIODIC_UPDATE
-                    intent.uuid?.let { uuid -> enqueue(uuid) { run(uuid, periodic) } }
+                    val completion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(ProfileReceiver.EXTRA_STARTUP_COMPLETION, ResultReceiver::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra<ResultReceiver>(ProfileReceiver.EXTRA_STARTUP_COMPLETION)
+                    }
+                    intent.uuid?.let { uuid -> enqueue(uuid, completion) { run(uuid, periodic) } }
                 }
                 Intents.ACTION_PROFILE_SCHEDULE_UPDATES -> enqueue(null) {
                     ProfileReceiver.rescheduleAll(this)
@@ -79,9 +87,17 @@ class ProfileWorker : BaseService() {
         return START_NOT_STICKY
     }
 
-    private fun enqueue(uuid: UUID?, operation: suspend () -> Unit) {
-        if (!pending.add(uuid))
+    private fun enqueue(
+        uuid: UUID?,
+        completion: ResultReceiver? = null,
+        operation: suspend () -> Unit,
+    ) {
+        val existing = pending[uuid]
+        if (existing != null) {
+            completion?.let { existing.add(it) }
             return
+        }
+        pending[uuid] = listOfNotNull(completion).toMutableList()
 
         workerScope.launch {
             try {
@@ -91,10 +107,12 @@ class ProfileWorker : BaseService() {
             } catch (e: Exception) {
                 Log.w("Profile worker command failed (${e.javaClass.simpleName})")
             } finally {
-                synchronized(commandLock) {
-                    pending.remove(uuid)
+                val completions = synchronized(commandLock) {
+                    val callbacks = pending.remove(uuid).orEmpty()
                     stopWhenIdle()
+                    callbacks
                 }
+                completions.forEach { it.send(0, null) }
             }
         }
     }
@@ -118,23 +136,28 @@ class ProfileWorker : BaseService() {
         val imported = ImportedDao().queryByUUID(uuid) ?: return
         val pauseVpn = periodic && imported.type == Profile.Type.Url
         var succeeded = false
+        var reconnect: Int? = null
         Log.i(if (periodic) "Periodic profile update started" else "Profile update requested")
 
         try {
-            processing(imported.name) {
-                if (pauseVpn) {
-                    updateWithVpnRestart(uuid)
-                } else {
-                    ProfileProcessor.update(this, uuid, null)
-                }
+            if (pauseVpn) {
+                updateWithVpnRestart(uuid) { reconnect = it }
+            } else {
+                ProfileProcessor.update(this, uuid, null)
             }
 
             succeeded = true
-            completed(imported.uuid, imported.name)
+            if (!periodic) Log.i("Profile update finished successfully")
+            if (periodic)
+                showPeriodicResult(uuid, imported.name, null, reconnect)
+            sendProfileUpdateCompleted(uuid)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failed(imported.uuid, imported.name, e.message ?: "Unknown")
+            val reason = e.message ?: e.javaClass.simpleName
+            if (periodic)
+                showPeriodicResult(uuid, imported.name, reason, reconnect)
+            sendProfileUpdateFailed(uuid, reason)
         } finally {
             withContext(NonCancellable) {
                 ImportedDao().queryByUUID(uuid)?.let {
@@ -144,18 +167,25 @@ class ProfileWorker : BaseService() {
         }
     }
 
-    private suspend fun updateWithVpnRestart(uuid: UUID) {
+    private suspend fun updateWithVpnRestart(uuid: UUID, onReconnect: (Int) -> Unit) {
         val store = ServiceStore(this)
         val stopped = CompletableDeferred<Unit>()
+        val restored = CompletableDeferred<Boolean>()
         var manuallyStopped = false
+        var restarting = false
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
                     Intents.ACTION_CLASH_REQUEST_STOP -> {
-                        if (!intent.getBooleanExtra(EXTRA_PERIODIC_PAUSE, false))
+                        if (!intent.getBooleanExtra(Intents.EXTRA_PERIODIC_PAUSE, false))
                             manuallyStopped = true
                     }
-                    Intents.ACTION_CLASH_STOPPED -> stopped.complete(Unit)
+                    Intents.ACTION_CLASH_STOPPED -> {
+                        if (restarting) restored.complete(false) else stopped.complete(Unit)
+                    }
+                    Intents.ACTION_CLASH_READY -> {
+                        if (restarting) restored.complete(true)
+                    }
                 }
             }
         }
@@ -170,31 +200,51 @@ class ProfileWorker : BaseService() {
                 registerReceiverCompat(receiver, IntentFilter().apply {
                     addAction(Intents.ACTION_CLASH_REQUEST_STOP)
                     addAction(Intents.ACTION_CLASH_STOPPED)
+                    addAction(Intents.ACTION_CLASH_READY)
                 }, Permissions.RECEIVE_SELF_BROADCASTS)
                 registered = true
                 generation = StatusProvider.vpnGeneration
                 sendBroadcastSelf(Intent(Intents.ACTION_CLASH_REQUEST_STOP)
-                    .putExtra(EXTRA_PERIODIC_PAUSE, true))
+                    .putExtra(Intents.EXTRA_PERIODIC_PAUSE, true))
             }
 
             if (generation != null) {
-                withTimeout(TimeUnit.SECONDS.toMillis(10)) { stopped.await() }
+                if (withTimeoutOrNull(10_000) { stopped.await() } == null)
+                    throw IllegalStateException(getString(R.string.notification_vpn_not_paused))
                 Log.i("VPN paused for periodic profile update")
             }
 
             ProfileProcessor.update(this, uuid, null)
             Log.i("Periodic profile update saved")
         } finally {
-            withContext(NonCancellable + Dispatchers.Main) {
-                if (registered)
-                    unregisterReceiver(receiver)
-
-                if (generation == StatusProvider.vpnGeneration && !manuallyStopped &&
-                    !StatusProvider.serviceRunning && store.activeProfile == uuid &&
-                    VpnService.prepare(this@ProfileWorker) == null) {
-                    // ProfileWorker is already a foreground service in the same process.
-                    checkNotNull(startService(TunService::class.intent))
-                    Log.i("VPN restart requested after periodic profile update")
+            withContext(NonCancellable) {
+                if (registered) {
+                    try {
+                        val state = withContext(Dispatchers.Main) {
+                            when {
+                                manuallyStopped || store.activeProfile != uuid -> R.string.notification_vpn_restart_skipped
+                                StatusProvider.serviceRunning -> R.string.notification_vpn_running
+                                generation != StatusProvider.vpnGeneration ||
+                                    VpnService.prepare(this@ProfileWorker) != null -> R.string.notification_vpn_not_restored
+                                else -> {
+                                    restarting = true
+                                    val started = runCatching {
+                                        startService(TunService::class.intent
+                                            .putExtra(Intents.EXTRA_PERIODIC_RECONNECT, true)) != null
+                                    }.getOrDefault(false)
+                                    if (started) Log.i("VPN restart requested after periodic profile update")
+                                    if (started) null else R.string.notification_vpn_not_restored
+                                }
+                            }
+                        }
+                        val result = state ?: if (withTimeoutOrNull(20_000) { restored.await() } == true)
+                            R.string.notification_vpn_restored
+                        else
+                            R.string.notification_vpn_not_restored
+                        onReconnect(result)
+                    } finally {
+                        withContext(Dispatchers.Main) { unregisterReceiver(receiver) }
+                    }
                 }
             }
         }
@@ -207,10 +257,6 @@ class ProfileWorker : BaseService() {
                     SERVICE_CHANNEL,
                     NotificationManagerCompat.IMPORTANCE_LOW
                 ).setName(getString(R.string.profile_service_status)).build(),
-                NotificationChannelCompat.Builder(
-                    STATUS_CHANNEL,
-                    NotificationManagerCompat.IMPORTANCE_LOW
-                ).setName(getString(R.string.profile_process_status)).build(),
                 NotificationChannelCompat.Builder(
                     RESULT_CHANNEL,
                     NotificationManagerCompat.IMPORTANCE_DEFAULT
@@ -226,35 +272,12 @@ class ProfileWorker : BaseService() {
             .setColor(getColorCompat(R.color.color_clash))
             .setSmallIcon(R.drawable.ic_logo_service)
             .setOngoing(true)
+            .setSilent(true)
             .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .build()
 
         startForegroundCompat(R.id.nf_profile_worker, notification)
-    }
-
-    private suspend inline fun processing(name: String, block: () -> Unit) {
-        val id = UndefinedIds.next()
-
-        val notification = NotificationCompat.Builder(this, STATUS_CHANNEL)
-            .setContentTitle(getString(R.string.profile_updating))
-            .setContentText(name)
-            .setColor(getColorCompat(R.color.color_clash))
-            .setSmallIcon(R.drawable.ic_logo_service)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setGroup(STATUS_CHANNEL)
-            .build()
-
-        NotificationManagerCompat.from(applicationContext)
-            .notify(id, notification)
-        try {
-            block()
-        } finally {
-            withContext(NonCancellable) {
-                NotificationManagerCompat.from(applicationContext)
-                    .cancel(id)
-            }
-        }
     }
 
     private fun resultBuilder(id: Int, uuid: UUID): NotificationCompat.Builder {
@@ -274,42 +297,33 @@ class ProfileWorker : BaseService() {
             .setGroup(RESULT_CHANNEL)
     }
 
-    private fun completed(uuid: UUID, name: String) {
+    private fun showPeriodicResult(uuid: UUID, name: String, reason: String?, reconnect: Int?) {
         val id = UndefinedIds.next()
+        val title = if (reason == null) R.string.notification_periodic_success else R.string.notification_periodic_failed
+        val summary = if (reason == null) {
+            getString(R.string.format_update_complete, name)
+        } else {
+            getString(R.string.format_update_failure, name, subscriptionUrl.replace(reason, "[URL]"))
+        }
+        val content = if (reconnect == null) summary else "$summary\n${getString(reconnect)}"
 
         val notification = resultBuilder(id, uuid)
-            .setContentTitle(getString(R.string.update_successfully))
-            .setContentText(getString(R.string.format_update_complete, name))
-            .build()
-
-        NotificationManagerCompat.from(this)
-            .notify(id, notification)
-
-        sendProfileUpdateCompleted(uuid)
-    }
-
-    private fun failed(uuid: UUID, name: String, reason: String) {
-        val id = UndefinedIds.next()
-
-        val content = getString(R.string.format_update_failure, name, reason)
-
-        val notification = resultBuilder(id, uuid)
-            .setContentTitle(getString(R.string.update_failure))
+            .setContentTitle(getString(title))
             .setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
             .build()
 
-        NotificationManagerCompat.from(this)
-            .notify(id, notification)
-
-        sendProfileUpdateFailed(uuid, reason)
+        val manager = NotificationManagerCompat.from(this)
+        if (manager.areNotificationsEnabled()) {
+            runCatching { manager.notify(id, notification) }
+                .onFailure { Log.w("Periodic update notification could not be posted", it) }
+        }
     }
 
     companion object {
-        private const val EXTRA_PERIODIC_PAUSE = "periodic_pause"
         private const val SERVICE_CHANNEL = "profile_service_channel"
-        private const val STATUS_CHANNEL = "profile_status_channel"
         private const val RESULT_CHANNEL = "profile_result_channel"
+        private val subscriptionUrl = Regex("https?://[^\\s\"')]+", RegexOption.IGNORE_CASE)
     }
 
     override fun onBind(intent: Intent?): IBinder {

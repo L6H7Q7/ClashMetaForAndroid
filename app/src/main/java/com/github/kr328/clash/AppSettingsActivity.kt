@@ -18,7 +18,6 @@ class AppSettingsActivity : BaseActivity<AppSettingsDesign>(), Behavior {
             uiStore,
             ServiceStore(this),
             this,
-            clashRunning,
             ::onHideIconChange,
         )
 

@@ -59,6 +59,8 @@ class StatusProvider : ContentProvider() {
     }
 
     companion object {
+        data class SubscriptionStatus(val name: String, val remainingBytes: Long?)
+
         const val METHOD_CURRENT_PROFILE = "currentProfile"
 
         private const val CLASH_SERVICE_RUNNING_FILE = "service_running.lock"
@@ -66,7 +68,10 @@ class StatusProvider : ContentProvider() {
         @Volatile
         var serviceRunning: Boolean = false
             set(value) {
-                if (!value) loadedProfile = null
+                if (!value) {
+                    loadedProfile = null
+                    subscriptionStatus = null
+                }
                 field = value
 
                 shouldStartClashOnBoot = value
@@ -82,6 +87,8 @@ class StatusProvider : ContentProvider() {
                 }
             }
         var currentProfile: String? = null
+        @Volatile
+        var subscriptionStatus: SubscriptionStatus? = null
         @Volatile
         var loadedProfile: UUID? = null
         var vpnGeneration: Long = 0

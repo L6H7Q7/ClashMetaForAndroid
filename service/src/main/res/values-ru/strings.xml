@@ -3,6 +3,21 @@
     <string name="clash_notification_content" translatable="false">"%1$s↑\t%2$s↓"</string>
 
     <string name="clash_service_status_channel">Статус Clash</string>
+    <string name="notification_connection_channel">Уведомления о подключении</string>
+    <string name="notification_connection_success">Подключено</string>
+    <string name="notification_connection_failed">Не удалось подключиться</string>
+    <string name="notification_disconnected">Отключено</string>
+    <string name="notification_connected_profile_node">Профиль %1$s · Узел %2$s</string>
+    <string name="notification_node_pending">Ожидание</string>
+    <string name="notification_vpn_permission_denied">Разрешение на VPN не предоставлено</string>
+    <string name="notification_periodic_success">Обновление по расписанию завершено</string>
+    <string name="notification_periodic_failed">Ошибка обновления по расписанию</string>
+    <string name="notification_vpn_restart_skipped">Переподключение VPN пропущено</string>
+    <string name="notification_vpn_running">Служба VPN продолжает работу</string>
+    <string name="notification_vpn_not_restored">Переподключение VPN не подтверждено</string>
+    <string name="notification_vpn_restored">VPN подключён повторно</string>
+    <string name="notification_vpn_not_paused">Не удалось приостановить VPN для обновления по расписанию</string>
+    <string name="notification_remaining_traffic">Осталось %1$s</string>
     <string name="profile_service_status">Статус сервиса профиля</string>
     <string name="profile_process_status">Статус обработки профиля</string>
     <string name="profile_process_result">Результат обработки профиля</string>

@@ -92,14 +92,14 @@ func fetchAndValid(callback unsafe.Pointer, path, url C.c_string, force C.int) {
 }
 
 //export load
-func load(completable unsafe.Pointer, path C.c_string) {
-	go func(path string) {
-		C.complete(completable, marshalString(config.Load(path)))
+func load(completable unsafe.Pointer, path C.c_string, waitForRegion C.int) {
+	go func(path string, waitForRegion bool) {
+		C.complete(completable, marshalString(config.Load(path, waitForRegion)))
 
 		C.release_object(completable)
 
 		runtime.GC()
-	}(C.GoString(path))
+	}(C.GoString(path), waitForRegion != 0)
 }
 
 //export readOverride

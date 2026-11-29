@@ -10,17 +10,23 @@ import com.github.kr328.clash.service.data.SelectionDao
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.importedDir
 import com.github.kr328.clash.service.util.sendProfileLoaded
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.*
 
-class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadException>(service) {
+class ConfigurationModule(
+    service: Service,
+    private val onProfileReady: (String) -> Unit,
+) : Module<ConfigurationModule.LoadException>(service) {
     data class LoadException(val message: String)
 
     private val store = ServiceStore(service)
     private val reload = Channel<Unit>(Channel.CONFLATED)
+    private val firstProfile = CompletableDeferred<Unit>()
+    val onFirstProfileReady get() = firstProfile.onAwait
 
     override suspend fun run() {
         val broadcasts = receiveBroadcast {
@@ -81,7 +87,10 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
 
                 selectionLock.withLock {
                     StatusProvider.loadedProfile = null
-                    Clash.load(service.importedDir.resolve(active.uuid.toString())).await()
+                    Clash.load(
+                        service.importedDir.resolve(active.uuid.toString()),
+                        waitForRegion = !firstProfile.isCompleted,
+                    ).await()
 
                     val remove = SelectionDao().querySelections(active.uuid)
                         .filterNot { Clash.patchSelector(it.proxy, it.selected) }
@@ -92,7 +101,14 @@ class ConfigurationModule(service: Service) : Module<ConfigurationModule.LoadExc
                 }
 
                 StatusProvider.currentProfile = active.name
+                val remaining = active.total.takeIf { it > 0 }?.let { total ->
+                    (total - active.upload.coerceIn(0, total) - active.download.coerceIn(0, total))
+                        .coerceAtLeast(0)
+                }
+                StatusProvider.subscriptionStatus = StatusProvider.Companion.SubscriptionStatus(active.name, remaining)
 
+                onProfileReady(active.name)
+                firstProfile.complete(Unit)
                 service.sendProfileLoaded(current)
 
                 Log.d("Profile ${active.name} loaded")

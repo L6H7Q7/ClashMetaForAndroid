@@ -8,6 +8,7 @@ import android.net.VpnService
 import android.os.Build
 import com.github.kr328.clash.common.compat.pendingIntentFlags
 import com.github.kr328.clash.common.constants.Components
+import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
@@ -25,30 +26,44 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         get() = this
 
     private var reason: String? = null
+    private var periodicPause = false
+    private val connectionNotifications = ConnectionNotifications(this)
 
     private val runtime = clashRuntime {
-        val store = ServiceStore(self)
-
         val close = install(CloseModule(self))
         val tun = install(TunModule(self))
-        val config = install(ConfigurationModule(self))
+        val config = install(ConfigurationModule(self, connectionNotifications::profileReady))
         val network = install(NetworkObserveModule(self))
 
-        if (store.dynamicNotification)
-            install(DynamicNotificationModule(self))
-        else
-            install(StaticNotificationModule(self))
+        install(StaticNotificationModule(self))
 
         install(AppListCacheModule(self))
         install(TimeZoneModule(self))
         install(SuspendModule(self))
 
         try {
+            if (ServiceStore(self).regionFilter.isNotBlank()) {
+                val ready = select {
+                    config.onFirstProfileReady { true }
+                    close.onEvent {
+                        periodicPause = it.periodicPause
+                        false
+                    }
+                    config.onEvent {
+                        reason = it.message
+                        false
+                    }
+                }
+                if (!ready)
+                    return@clashRuntime
+            }
             tun.open()
+            connectionNotifications.transportReady()
 
             while (isActive) {
                 val quit = select<Boolean> {
                     close.onEvent {
+                        periodicPause = it.periodicPause
                         true
                     }
                     config.onEvent {
@@ -97,6 +112,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        connectionNotifications.started(intent?.getBooleanExtra(Intents.EXTRA_PERIODIC_RECONNECT, false) == true)
         sendClashStarted()
 
         return super.onStartCommand(intent, flags, startId)
@@ -109,6 +125,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         StatusProvider.serviceRunning = false
 
         sendClashStopped(reason)
+        connectionNotifications.stopped(reason, periodicPause)
 
         cancelAndJoinBlocking()
 

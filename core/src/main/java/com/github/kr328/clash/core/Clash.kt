@@ -177,9 +177,9 @@ object Clash {
         }
     }
 
-    fun load(path: File): CompletableDeferred<Unit> {
+    fun load(path: File, waitForRegion: Boolean): CompletableDeferred<Unit> {
         return CompletableDeferred<Unit>().apply {
-            Bridge.nativeLoad(this, path.absolutePath)
+            Bridge.nativeLoad(this, path.absolutePath, waitForRegion)
         }
     }
 

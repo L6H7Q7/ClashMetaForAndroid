@@ -6,7 +6,6 @@ import android.os.IBinder
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
-import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.cancelAndJoinBlocking
 import com.github.kr328.clash.service.util.sendClashStarted
 import com.github.kr328.clash.service.util.sendClashStopped
@@ -20,24 +19,21 @@ class ClashService : BaseService() {
         get() = this
 
     private var reason: String? = null
+    private val connectionNotifications = ConnectionNotifications(this)
 
     private val runtime = clashRuntime {
-        val store = ServiceStore(self)
-
         val close = install(CloseModule(self))
-        val config = install(ConfigurationModule(self))
+        val config = install(ConfigurationModule(self, connectionNotifications::profileReady))
         val network = install(NetworkObserveModule(self))
 
-        if (store.dynamicNotification)
-            install(DynamicNotificationModule(self))
-        else
-            install(StaticNotificationModule(self))
+        install(StaticNotificationModule(self))
 
         install(AppListCacheModule(self))
         install(TimeZoneModule(self))
         install(SuspendModule(self))
 
         try {
+            connectionNotifications.transportReady()
             while (isActive) {
                 val quit = select<Boolean> {
                     close.onEvent {
@@ -81,6 +77,7 @@ class ClashService : BaseService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        connectionNotifications.started(periodicReconnect = false)
         sendClashStarted()
 
         return START_STICKY
@@ -94,6 +91,7 @@ class ClashService : BaseService() {
         StatusProvider.serviceRunning = false
 
         sendClashStopped(reason)
+        connectionNotifications.stopped(reason, periodicPause = false)
 
         cancelAndJoinBlocking()
 

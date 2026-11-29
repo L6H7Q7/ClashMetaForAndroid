@@ -9,6 +9,12 @@
             name="clashRunning"
             type="boolean" />
         <variable
+            name="clashConnecting"
+            type="boolean" />
+        <variable
+            name="startupUpdating"
+            type="boolean" />
+        <variable
             name="forwarded"
             type="String" />
         <variable
@@ -95,8 +101,8 @@
                     app:cardBackgroundColor="@{clashRunning ? colorClashStarted : colorClashStopped}"
                     app:icon="@{clashRunning ? @drawable/ic_outline_check_circle : @drawable/ic_outline_not_interested}"
                     app:subtext="@{proxyNodeName}"
-                    app:subtext2="@{clashRunning ? @string/format_traffic_forwarded(forwarded) : @string/tap_to_start}"
-                    app:text="@{clashRunning ? @string/running : @string/stopped}">
+                    app:subtext2="@{startupUpdating || clashConnecting ? null : (clashRunning ? @string/format_traffic_forwarded(forwarded) : @string/tap_to_start)}"
+                    app:text="@{startupUpdating ? @string/startup_updating : (clashConnecting ? @string/connecting : (clashRunning ? @string/running : @string/stopped))}">
                     <requestFocus />
                 </com.github.kr328.clash.design.view.LargeActionCard>
 

@@ -7,6 +7,8 @@
     <string name="stopped">Stopped</string>
     <string name="tap_to_start">Tap to start</string>
     <string name="running">Running</string>
+    <string name="connecting">Connecting</string>
+    <string name="startup_updating">Updating subscription</string>
     <string name="format_traffic_forwarded">%s Forwarded</string>
 
     <string name="proxy">Proxy</string>
@@ -256,8 +258,8 @@
 
     <string name="dark_mode">Dark Mode</string>
 
-    <string name="show_traffic">Show Traffic</string>
-    <string name="show_traffic_summary">Auto refresh traffic in notification</string>
+    <string name="show_traffic">Show remaining traffic</string>
+    <string name="show_traffic_summary">Show remaining subscription traffic in the notification</string>
 
     <string name="follow_system_android_10">Follow System (Android 10+)</string>
     <string name="always_dark">Always Dark</string>

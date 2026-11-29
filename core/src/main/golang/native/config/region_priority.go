@@ -2,13 +2,18 @@ package config
 
 import (
 	"math"
+	"time"
 
 	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	P "github.com/metacubex/mihomo/constant/provider"
+	"github.com/metacubex/mihomo/log"
+	T "github.com/metacubex/mihomo/tunnel"
 )
+
+const preferredStartupTimeout = 6 * time.Second
 
 type regionAvailability struct {
 	C.Proxy
@@ -118,6 +123,92 @@ func configureRegionFallback(cfg *config.Config, groups []map[string]any) {
 			root.ProxyAdapter = fallback
 			configureGlobalRegionFallback(cfg, root, provider, url)
 			return
+		}
+	}
+}
+
+func preferredStartupReady(groups []C.Proxy, url string) bool {
+	for _, group := range groups {
+		test, ok := group.Adapter().(*outboundgroup.URLTest)
+		if !ok {
+			continue
+		}
+
+		var usable bool
+		for _, node := range test.Proxies() {
+			if node.Type() == C.Compatible {
+				continue
+			}
+			if node.LastDelayForTestUrl(url) < math.MaxUint16 {
+				usable = true
+			} else if len(node.ExtraDelayHistories()[url].History) == 0 {
+				// A failed probe has a history entry with zero delay. An
+				// untested node must not cause us to skip its region yet.
+				return false
+			}
+		}
+		if usable {
+			return true
+		}
+	}
+	return true
+}
+
+func waitForPreferredStartup(cfg *config.Config, groups []map[string]any) {
+	if cfg.General.Mode == T.Direct {
+		return
+	}
+	for _, raw := range groups {
+		if raw[regionPriorityGroupKey] != true {
+			continue
+		}
+		name, _ := raw["name"].(string)
+		if cfg.General.Mode == T.Rule {
+			appliesToDefault := false
+			for _, rule := range cfg.Rules {
+				if rule.RuleType() == C.MATCH {
+					appliesToDefault = rule.Adapter() == name
+					break
+				}
+			}
+			if !appliesToDefault {
+				return
+			}
+		}
+		proxy := cfg.Proxies[name]
+		if proxy == nil {
+			return
+		}
+		root, ok := proxy.Adapter().(*outboundgroup.Fallback)
+		if !ok {
+			return
+		}
+		url, _ := raw["url"].(string)
+		members := root.Proxies()
+
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+		deadline := time.NewTimer(preferredStartupTimeout)
+		defer deadline.Stop()
+		for !preferredStartupReady(members, url) {
+			select {
+			case <-ticker.C:
+			case <-deadline.C:
+				log.Infoln("Region startup probe reached its time limit")
+				resetRegionStartupCache(members)
+				return
+			}
+		}
+		resetRegionStartupCache(members)
+		return
+	}
+}
+
+func resetRegionStartupCache(groups []C.Proxy) {
+	for _, group := range groups {
+		if test, ok := group.Adapter().(*outboundgroup.URLTest); ok {
+			// Recompute the fastest node on first use of the freshly loaded group.
+			test.ForceSet("")
 		}
 	}
 }

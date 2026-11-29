@@ -61,7 +61,7 @@ class ServiceStore(context: Context) {
         defaultValue = "mips"
     )
 
-    var dynamicNotification by store.boolean(
+    var showNotificationRemaining by store.boolean(
         key = "dynamic_notification",
         defaultValue = true
     )

@@ -11,6 +11,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.github.kr328.clash.common.constants.Intents
+import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.common.util.ticker
@@ -23,31 +24,29 @@ import com.github.kr328.clash.util.withProfile
 import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.model.TunnelState
-import com.github.kr328.clash.service.ProfileReceiver
+import com.github.kr328.clash.core.util.resolveActiveProxyNode
+import com.github.kr328.clash.service.clash.module.ConnectionNotifications
 import com.github.kr328.clash.service.model.Profile
 import com.github.kr328.clash.service.store.ServiceStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 import com.github.kr328.clash.design.R as DesignR
-
-/** 节点名递归下钻的最大层数，防止策略组互相引用造成死循环 */
-private const val MAX_PROXY_DEPTH = 8
-
-/** 订阅里混在节点列表中的“假节点”关键字，命中一律视为无效 */
-private val FAKE_PROXY_NAME_KEYWORDS = listOf(
-    "剩余流量",
-    "套餐到期",
-    "建议每日更新",
-    "有异常请重启",
-    "距离下次重置",
-)
 
 class MainActivity : BaseActivity<MainDesign>() {
     private val serviceStore by lazy { ServiceStore(this) }
     private var displayedProxyNode: String? = null
+    private var profileReady = false
+    private var startupObserver: Job? = null
+    private var manualStart: Job? = null
 
     override suspend fun main() {
         val design = MainDesign(this)
@@ -63,21 +62,7 @@ class MainActivity : BaseActivity<MainDesign>() {
                 events.onReceive {
                     when (it) {
                         Event.ActivityStart -> {
-                            if (!startupActionsDone) {
-                                startupActionsDone = true
-                                val active = withProfile { queryActive() }
-                                if (active != null && active.imported) {
-                                    if (active.type == Profile.Type.Url) {
-                                        runCatching {
-                                            ProfileReceiver.requestStartupUpdate(this@MainActivity, active.uuid)
-                                        }.onFailure {
-                                            Log.w("Startup subscription update could not be scheduled", it)
-                                        }
-                                    }
-                                    if (uiStore.autoStart && !clashRunning)
-                                        design.startClash(active)
-                                }
-                            }
+                            observeStartup(design)
                             design.fetch()
                         }
                         Event.ServiceRecreated,
@@ -89,10 +74,17 @@ class MainActivity : BaseActivity<MainDesign>() {
                 design.requests.onReceive {
                     when (it) {
                         MainDesign.Request.ToggleStatus -> {
-                            if (clashRunning)
+                            if (clashRunning) {
+                                automaticConnectionHandled = true
                                 stopClashService()
-                            else
-                                design.startClash(withProfile { queryActive() })
+                            } else if (manualStart?.isActive != true) {
+                                automaticConnectionHandled = true
+                                manualStart = launch {
+                                    startupUpdate?.await()
+                                    if (activityStarted && !clashRunning)
+                                        design.startClash(withProfile { queryActive() })
+                                }
+                            }
                         }
                         MainDesign.Request.OpenProxy ->
                             startActivity(ProxyActivity::class.intent)
@@ -141,8 +133,39 @@ class MainActivity : BaseActivity<MainDesign>() {
         }
     }
 
+    private fun observeStartup(design: MainDesign) {
+        val startup = startupUpdate ?: beginStartupUpdate(uiStore.autoStart && !clashRunning)
+            .also { startupUpdate = it }
+        if (startupObserver?.isActive == true || (automaticConnectionHandled && startup.isCompleted))
+            return
+
+        startupObserver = launch {
+            val expectedProfile = startup.await()
+            if (!activityStarted)
+                return@launch
+
+            if (!automaticConnectionHandled) {
+                automaticConnectionHandled = true
+                if (expectedProfile != null && uiStore.autoStart && !clashRunning) {
+                    val current = withProfile { queryActive() }
+                    if (current?.uuid == expectedProfile && activityStarted && !clashRunning) {
+                        Log.i("Starting automatic connection after startup preparation")
+                        design.startClash(current)
+                    }
+                }
+            }
+            design.fetch()
+        }
+    }
+
     private suspend fun MainDesign.fetch() {
-        setClashRunning(clashRunning)
+        val active = withProfile { queryActive() }
+        val running = clashRunning
+        profileReady = running && active != null && withClash {
+            isProxyProfileLoaded(active.uuid.toString())
+        }
+        setClashRunning(running, connecting = running && !profileReady)
+        setStartupUpdating(!running && uiStore.autoStart && startupUpdate?.isActive == true)
         setRegionPreference(withContext(Dispatchers.IO) { serviceStore.regionFilter })
 
         val state = withClash {
@@ -155,16 +178,12 @@ class MainActivity : BaseActivity<MainDesign>() {
         setMode(state.mode)
         setHasProviders(providers.isNotEmpty())
 
-        withProfile {
-            val active = queryActive()
-
-            setProfileName(active?.name)
-            setProfileSubscription(
-                total = active?.total ?: 0L,
-                used = (active?.upload ?: 0L) + (active?.download ?: 0L),
-                expire = active?.expire ?: 0L
-            )
-        }
+        setProfileName(active?.name)
+        setProfileSubscription(
+            total = active?.total ?: 0L,
+            used = (active?.upload ?: 0L) + (active?.download ?: 0L),
+            expire = active?.expire ?: 0L
+        )
 
         fetchActiveProxy(state.mode)
     }
@@ -172,7 +191,7 @@ class MainActivity : BaseActivity<MainDesign>() {
     private suspend fun MainDesign.fetchActiveProxy(
         mode: TunnelState.Mode? = null
     ) {
-        val active = if (clashRunning)
+        val active = if (clashRunning && profileReady)
             queryActiveProxyNode(mode ?: withClash { queryTunnelState().mode })
         else
             null
@@ -189,42 +208,10 @@ class MainActivity : BaseActivity<MainDesign>() {
             return null
 
         return withClash {
-            val groups = queryProxyGroupNames(false)
-            val group = groups.firstOrNull { it == "GLOBAL" }
-                ?: groups.firstOrNull()
-                ?: return@withClash null
-
-            var current = queryProxyGroup(group, ProxySort.Default)
-
-            val visited = mutableSetOf(group)
-
-            var depth = 0
-            while (depth < MAX_PROXY_DEPTH) {
-                val now = current.now
-
-                if (now.isBlank() || now == "?" || isFakeProxyName(now))
-                    return@withClash null
-
-                val selected = current.proxies.firstOrNull { it.name == now }
-                    ?: return@withClash null
-                if (!selected.isGroup)
-                    return@withClash now
-
-                if (!visited.add(now))
-                    return@withClash null
-
-                current = queryProxyGroup(now, ProxySort.Default)
-
-                depth++
+            resolveActiveProxyNode(queryProxyGroupNames(false)) { name ->
+                queryProxyGroup(name, ProxySort.Default)
             }
-
-            null
         }
-    }
-
-    /** 订阅里混在节点列表中的“假节点”（流量/到期提示），命中即视为取不到真实节点 */
-    private fun isFakeProxyName(name: String): Boolean {
-        return FAKE_PROXY_NAME_KEYWORDS.any { name.contains(it) }
     }
 
     private suspend fun MainDesign.fetchTraffic() {
@@ -252,10 +239,20 @@ class MainActivity : BaseActivity<MainDesign>() {
                     vpnRequest
                 )
 
-                if (result.resultCode == RESULT_OK)
+                if (result.resultCode == RESULT_OK) {
                     startClashService()
+                } else {
+                    ConnectionNotifications.reportFailure(
+                        this@MainActivity,
+                        getString(com.github.kr328.clash.service.R.string.notification_vpn_permission_denied),
+                    )
+                }
             }
         } catch (e: IllegalStateException) {
+            ConnectionNotifications.reportFailure(
+                this@MainActivity,
+                e.message ?: getString(DesignR.string.unable_to_start_vpn),
+            )
             design?.showToast(DesignR.string.unable_to_start_vpn, ToastDuration.Long)
         }
     }
@@ -325,6 +322,29 @@ class MainActivity : BaseActivity<MainDesign>() {
     }
 
     companion object {
-        private var startupActionsDone = false
+        private var startupUpdate: Deferred<UUID?>? = null
+        private var automaticConnectionHandled = false
+
+        private fun beginStartupUpdate(autoConnect: Boolean): Deferred<UUID?> = Global.async {
+            val active = try {
+                withProfile { queryActive() }?.takeIf { it.imported }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Could not read the startup profile", e)
+                null
+            } ?: return@async null
+
+            if (active.type == Profile.Type.Url) {
+                try {
+                    withProfile { updateAtStartup(active.uuid) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("Startup subscription update could not be scheduled", e)
+                }
+            }
+            active.uuid.takeIf { autoConnect }
+        }
     }
 }

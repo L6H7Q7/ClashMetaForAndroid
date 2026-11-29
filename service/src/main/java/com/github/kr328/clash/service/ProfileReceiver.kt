@@ -6,6 +6,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
+import android.os.ResultReceiver
 import androidx.core.content.getSystemService
 import com.github.kr328.clash.common.Global
 import com.github.kr328.clash.common.compat.pendingIntentFlags
@@ -20,10 +22,13 @@ import com.github.kr328.clash.service.model.Profile
 import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.importedDir
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
 import java.util.UUID
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class ProfileReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -48,6 +53,7 @@ class ProfileReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        internal const val EXTRA_STARTUP_COMPLETION = "startup_completion"
         private val lock = Mutex()
         private var initialized: Boolean = false
 
@@ -76,12 +82,23 @@ class ProfileReceiver : BroadcastReceiver() {
                 .send(context, 0, null)
         }
 
-        fun requestStartupUpdate(context: Context, uuid: UUID) {
-            val intent = Intent(Intents.ACTION_PROFILE_REQUEST_UPDATE)
-                .setComponent(ProfileWorker::class.componentName)
-                .setUUID(uuid)
-            context.startForegroundServiceCompat(intent)
-        }
+        internal suspend fun awaitStartupUpdate(context: Context, uuid: UUID): Unit =
+            suspendCancellableCoroutine { continuation ->
+                val completion = object : ResultReceiver(null) {
+                    override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                        continuation.resume(Unit)
+                    }
+                }
+                val intent = Intent(Intents.ACTION_PROFILE_REQUEST_UPDATE)
+                    .setComponent(ProfileWorker::class.componentName)
+                    .setUUID(uuid)
+                    .putExtra(EXTRA_STARTUP_COMPLETION, completion)
+                try {
+                    context.startForegroundServiceCompat(intent)
+                } catch (e: Exception) {
+                    continuation.resumeWithException(e)
+                }
+            }
 
         fun scheduleNext(context: Context, imported: Imported, afterFailure: Boolean = false) {
             cancelNext(context, imported)

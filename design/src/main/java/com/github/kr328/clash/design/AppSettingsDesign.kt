@@ -18,7 +18,6 @@ class AppSettingsDesign(
     uiStore: UiStore,
     srvStore: ServiceStore,
     behavior: Behavior,
-    running: Boolean,
     onHideIconChange: (hide: Boolean) -> Unit,
 ) : Design<AppSettingsDesign.Request>(context) {
     enum class Request {
@@ -98,13 +97,11 @@ class AppSettingsDesign(
             category(R.string.service)
 
             switch(
-                value = srvStore::dynamicNotification,
+                value = srvStore::showNotificationRemaining,
                 icon = R.drawable.ic_baseline_domain,
                 title = R.string.show_traffic,
                 summary = R.string.show_traffic_summary
-            ) {
-                enabled = !running
-            }
+            )
         }
 
         binding.content.addView(screen.root)

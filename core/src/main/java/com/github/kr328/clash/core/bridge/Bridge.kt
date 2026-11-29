@@ -36,7 +36,7 @@ object Bridge {
         force: Boolean
     )
 
-    external fun nativeLoad(completable: CompletableDeferred<Unit>, path: String)
+    external fun nativeLoad(completable: CompletableDeferred<Unit>, path: String, waitForRegion: Boolean)
     external fun nativeQueryProviders(): String
     external fun nativeUpdateProvider(
         completable: CompletableDeferred<Unit>,

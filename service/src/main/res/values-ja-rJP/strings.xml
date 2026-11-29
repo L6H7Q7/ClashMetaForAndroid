@@ -1,6 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="clash_service_status_channel">Clashステータス</string>
+    <string name="notification_connection_channel">接続通知</string>
+    <string name="notification_connection_success">接続しました</string>
+    <string name="notification_connection_failed">接続に失敗しました</string>
+    <string name="notification_disconnected">切断しました</string>
+    <string name="notification_connected_profile_node">設定 %1$s · ノード %2$s</string>
+    <string name="notification_node_pending">確認中</string>
+    <string name="notification_vpn_permission_denied">VPN の権限が許可されませんでした</string>
+    <string name="notification_periodic_success">定期更新が完了しました</string>
+    <string name="notification_periodic_failed">定期更新に失敗しました</string>
+    <string name="notification_vpn_restart_skipped">VPN の再接続をスキップしました</string>
+    <string name="notification_vpn_running">VPN サービスは実行中です</string>
+    <string name="notification_vpn_not_restored">VPN の再接続を確認できませんでした</string>
+    <string name="notification_vpn_restored">VPN に再接続しました</string>
+    <string name="notification_vpn_not_paused">定期更新時に VPN を一時停止できませんでした</string>
+    <string name="notification_remaining_traffic">残り %1$s</string>
     <string name="profile_service_status">プロファイルサービスのステータス</string>
     <string name="profile_process_status">プロファイルの処理状況</string>
     <string name="profile_process_result">プロファイルプロセスの結果</string>

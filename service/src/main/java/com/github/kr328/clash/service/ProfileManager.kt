@@ -131,6 +131,10 @@ class ProfileManager(private val context: Context) : IProfileManager,
         scheduleUpdate(uuid, true)
     }
 
+    override suspend fun updateAtStartup(uuid: UUID) {
+        ProfileReceiver.awaitStartupUpdate(context, uuid)
+    }
+
     override suspend fun commit(uuid: UUID, callback: IFetchObserver?) {
         ProfileProcessor.apply(context, uuid, callback)
 

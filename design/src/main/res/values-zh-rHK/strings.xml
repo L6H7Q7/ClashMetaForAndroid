@@ -67,9 +67,11 @@
     <string name="routing_via_vpn_service">通過 VpnService 自動路由所有系統流量</string>
     <string name="rule_mode">規則模式</string>
     <string name="running">運行中</string>
+    <string name="connecting">連線中</string>
+    <string name="startup_updating">正在更新訂閱</string>
     <string name="settings">設置</string>
-    <string name="show_traffic">顯示流量</string>
-    <string name="show_traffic_summary">在通知中自動刷新流量</string>
+    <string name="show_traffic">顯示剩餘流量</string>
+    <string name="show_traffic_summary">在通知中顯示訂閱剩餘流量</string>
     <string name="allow_clash_auto_restart">允許 Clash 自動重啓</string>
     <string name="auto_start">自動啟動</string>
     <string name="auto_start_summary">開啟應用程式時自動連線</string>

@@ -1,6 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="clash_service_status_channel">Clash 状态</string>
+    <string name="notification_connection_channel">连接提醒</string>
+    <string name="notification_connection_success">连接成功</string>
+    <string name="notification_connection_failed">连接失败</string>
+    <string name="notification_disconnected">已断开连接</string>
+    <string name="notification_connected_profile_node">配置 %1$s · 节点 %2$s</string>
+    <string name="notification_node_pending">待确认</string>
+    <string name="notification_vpn_permission_denied">未授予 VPN 权限</string>
+    <string name="notification_periodic_success">定时更新成功</string>
+    <string name="notification_periodic_failed">定时更新失败</string>
+    <string name="notification_vpn_restart_skipped">已跳过 VPN 重连</string>
+    <string name="notification_vpn_running">VPN 服务仍在运行</string>
+    <string name="notification_vpn_not_restored">未确认 VPN 已重连</string>
+    <string name="notification_vpn_restored">VPN 已重新连接</string>
+    <string name="notification_vpn_not_paused">定时更新时未能暂停 VPN</string>
+    <string name="notification_remaining_traffic">剩余流量 %1$s</string>
     <string name="running">正在运行</string>
     <string name="format_update_complete">更新 %s 成功</string>
     <string name="format_update_failure">"更新 %1$s: %2$s "</string>

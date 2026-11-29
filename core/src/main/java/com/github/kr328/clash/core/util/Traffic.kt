@@ -1,6 +1,16 @@
 package com.github.kr328.clash.core.util
 
 import com.github.kr328.clash.core.model.Traffic
+import java.util.Locale
+
+fun formatSubscriptionBytes(bytes: Long): String {
+    val gib = bytes.toDouble() / 1024 / 1024 / 1024
+    return when {
+        gib >= 1024 -> String.format(Locale.US, "%.2f TB", gib / 1024)
+        gib >= 1 -> String.format(Locale.US, "%.2f GB", gib)
+        else -> String.format(Locale.US, "%.0f MB", gib * 1024)
+    }
+}
 
 fun Traffic.trafficUpload(): String {
     return trafficString(scaleTraffic(this ushr 32))

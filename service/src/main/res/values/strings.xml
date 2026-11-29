@@ -3,6 +3,21 @@
     <string name="clash_notification_content" translatable="false">"%1$s↑\t%2$s↓"</string>
 
     <string name="clash_service_status_channel">Clash Status</string>
+    <string name="notification_connection_channel">Connection alerts</string>
+    <string name="notification_connection_success">Connected</string>
+    <string name="notification_connection_failed">Connection failed</string>
+    <string name="notification_disconnected">Disconnected</string>
+    <string name="notification_connected_profile_node">Profile %1$s · Node %2$s</string>
+    <string name="notification_node_pending">Pending</string>
+    <string name="notification_vpn_permission_denied">VPN permission was not granted</string>
+    <string name="notification_periodic_success">Scheduled update complete</string>
+    <string name="notification_periodic_failed">Scheduled update failed</string>
+    <string name="notification_vpn_restart_skipped">VPN reconnect skipped</string>
+    <string name="notification_vpn_running">VPN service is still running</string>
+    <string name="notification_vpn_not_restored">VPN reconnect could not be confirmed</string>
+    <string name="notification_vpn_restored">VPN reconnected</string>
+    <string name="notification_vpn_not_paused">Could not pause the VPN for the scheduled update</string>
+    <string name="notification_remaining_traffic">%1$s remaining</string>
     <string name="profile_service_status">Profile Service Status</string>
     <string name="profile_process_status">Profile Processing Status</string>
     <string name="profile_process_result">Profile Process Result</string>

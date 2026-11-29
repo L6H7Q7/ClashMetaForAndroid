@@ -14,6 +14,7 @@ object Intents {
     // Self
     val ACTION_SERVICE_RECREATED = "$packageName.intent.action.CLASH_RECREATED"
     val ACTION_CLASH_STARTED = "$packageName.intent.action.CLASH_STARTED"
+    val ACTION_CLASH_READY = "$packageName.intent.action.CLASH_READY"
     val ACTION_CLASH_STOPPED = "$packageName.intent.action.CLASH_STOPPED"
     val ACTION_CLASH_REQUEST_STOP = "$packageName.intent.action.CLASH_REQUEST_STOP"
     val ACTION_PROFILE_CHANGED = "$packageName.intent.action.PROFILE_CHANGED"
@@ -26,6 +27,8 @@ object Intents {
     val ACTION_OVERRIDE_CHANGED = "$packageName.intent.action.OVERRIDE_CHANGED"
 
     const val EXTRA_STOP_REASON = "stop_reason"
+    const val EXTRA_PERIODIC_PAUSE = "periodic_pause"
+    const val EXTRA_PERIODIC_RECONNECT = "periodic_reconnect"
     const val EXTRA_UUID = "uuid"
     const val EXTRA_FAIL_REASON = "fail_reason"
 }

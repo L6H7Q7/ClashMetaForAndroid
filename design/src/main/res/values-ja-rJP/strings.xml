@@ -3,6 +3,8 @@
     <string name="stopped">停止中</string>
     <string name="tap_to_start">タップしてスタート</string>
     <string name="running">実行中</string>
+    <string name="connecting">接続中</string>
+    <string name="startup_updating">サブスクリプションを更新中</string>
     <string name="format_traffic_forwarded">%sが転送されました</string>
     <string name="proxy">プロキシ</string>
     <string name="direct_mode">ダイレクトモード</string>
@@ -192,8 +194,8 @@
     <string name="app">アプリ</string>
     <string name="service">サービス</string>
     <string name="dark_mode">ダークモード</string>
-    <string name="show_traffic">通信量を表示</string>
-    <string name="show_traffic_summary">通知時に通信量を自動更新</string>
+    <string name="show_traffic">残り通信量を表示</string>
+    <string name="show_traffic_summary">通知にサブスクリプションの残り通信量を表示</string>
     <string name="follow_system_android_10">システム (Android 10+)</string>
     <string name="always_dark">常にダークモード</string>
     <string name="always_light">常にライトモード</string>
