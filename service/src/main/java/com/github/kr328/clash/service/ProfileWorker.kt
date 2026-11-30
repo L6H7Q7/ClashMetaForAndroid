@@ -136,7 +136,7 @@ class ProfileWorker : BaseService() {
         val imported = ImportedDao().queryByUUID(uuid) ?: return
         val pauseVpn = periodic && imported.type == Profile.Type.Url
         var succeeded = false
-        var reconnect: Int? = null
+        var reconnect: String? = null
         Log.i(if (periodic) "Periodic profile update started" else "Profile update requested")
 
         try {
@@ -167,12 +167,13 @@ class ProfileWorker : BaseService() {
         }
     }
 
-    private suspend fun updateWithVpnRestart(uuid: UUID, onReconnect: (Int) -> Unit) {
+    private suspend fun updateWithVpnRestart(uuid: UUID, onReconnect: (String) -> Unit) {
         val store = ServiceStore(this)
         val stopped = CompletableDeferred<Unit>()
         val restored = CompletableDeferred<Boolean>()
         var manuallyStopped = false
         var restarting = false
+        var stopReason: String? = null
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
@@ -181,6 +182,9 @@ class ProfileWorker : BaseService() {
                             manuallyStopped = true
                     }
                     Intents.ACTION_CLASH_STOPPED -> {
+                        // 定时重连失败（含 YouTube 检测未通过）时，TunService
+                        // 会把具体原因带出来；更新结果通知要如实展示。
+                        stopReason = intent.getStringExtra(Intents.EXTRA_STOP_REASON)
                         if (restarting) restored.complete(false) else stopped.complete(Unit)
                     }
                     Intents.ACTION_CLASH_READY -> {
@@ -222,10 +226,10 @@ class ProfileWorker : BaseService() {
                     try {
                         val state = withContext(Dispatchers.Main) {
                             when {
-                                manuallyStopped || store.activeProfile != uuid -> R.string.notification_vpn_restart_skipped
-                                StatusProvider.serviceRunning -> R.string.notification_vpn_running
+                                manuallyStopped || store.activeProfile != uuid -> getString(R.string.notification_vpn_restart_skipped)
+                                StatusProvider.serviceRunning -> getString(R.string.notification_vpn_running)
                                 generation != StatusProvider.vpnGeneration ||
-                                    VpnService.prepare(this@ProfileWorker) != null -> R.string.notification_vpn_not_restored
+                                    VpnService.prepare(this@ProfileWorker) != null -> getString(R.string.notification_vpn_not_restored)
                                 else -> {
                                     restarting = true
                                     val started = runCatching {
@@ -233,14 +237,20 @@ class ProfileWorker : BaseService() {
                                             .putExtra(Intents.EXTRA_PERIODIC_RECONNECT, true)) != null
                                     }.getOrDefault(false)
                                     if (started) Log.i("VPN restart requested after periodic profile update")
-                                    if (started) null else R.string.notification_vpn_not_restored
+                                    if (started) null else getString(R.string.notification_vpn_not_restored)
                                 }
                             }
                         }
-                        val result = state ?: if (withTimeoutOrNull(20_000) { restored.await() } == true)
-                            R.string.notification_vpn_restored
-                        else
-                            R.string.notification_vpn_not_restored
+                        val result = state ?: if (withTimeoutOrNull(20_000) { restored.await() } == true) {
+                            getString(R.string.notification_vpn_restored)
+                        } else {
+                            // 重连失败时优先展示 TunService 带出的真实原因
+                            // （例如「N 个候选节点均未在 3s 内返回 HTTP 204」），
+                            // 让用户知道是连接验证没通过，而不是笼统的「未确认」。
+                            stopReason?.takeIf { it.isNotBlank() }
+                                ?.let { getString(R.string.notification_vpn_verify_failed, it) }
+                                ?: getString(R.string.notification_vpn_not_restored)
+                        }
                         onReconnect(result)
                     } finally {
                         withContext(Dispatchers.Main) { unregisterReceiver(receiver) }
@@ -297,7 +307,7 @@ class ProfileWorker : BaseService() {
             .setGroup(RESULT_CHANNEL)
     }
 
-    private fun showPeriodicResult(uuid: UUID, name: String, reason: String?, reconnect: Int?) {
+    private fun showPeriodicResult(uuid: UUID, name: String, reason: String?, reconnect: String?) {
         val id = UndefinedIds.next()
         val title = if (reason == null) R.string.notification_periodic_success else R.string.notification_periodic_failed
         val summary = if (reason == null) {
@@ -305,7 +315,7 @@ class ProfileWorker : BaseService() {
         } else {
             getString(R.string.format_update_failure, name, subscriptionUrl.replace(reason, "[URL]"))
         }
-        val content = if (reconnect == null) summary else "$summary\n${getString(reconnect)}"
+        val content = if (reconnect == null) summary else "$summary\n$reconnect"
 
         val notification = resultBuilder(id, uuid)
             .setContentTitle(getString(title))

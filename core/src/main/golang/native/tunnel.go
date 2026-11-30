@@ -4,11 +4,39 @@ package main
 import "C"
 
 import (
+	"fmt"
 	"unsafe"
 
 	"cfa/native/app"
+	"cfa/native/config"
+	"cfa/native/connection"
 	"cfa/native/tunnel"
 )
+
+// verifyConnection 用与 Windows 相同的 YouTube 标准验证候选节点，
+// 按地区偏好固定最快且通过 HTTP 204 的节点，并返回 JSON 结果。
+//
+// 同步执行（最长约 OverallTimeout），Kotlin 侧必须在 IO 线程调用。
+//
+//export verifyConnection
+func verifyConnection() (response *C.char) {
+	defer func() {
+		if r := recover(); r != nil {
+			response = marshalJson(connection.Result{
+				Reason: fmt.Sprintf("连接验证异常：%v", r),
+			})
+		}
+	}()
+
+	result := connection.Verify(connection.Request{
+		Mode:        tunnel.QueryMode(),
+		Rules:       tunnel.Rules(),
+		Proxies:     tunnel.Proxies(),
+		Preferences: config.ReadRegionFilterList(),
+	})
+
+	return marshalJson(result)
+}
 
 //export queryTunnelState
 func queryTunnelState() *C.char {

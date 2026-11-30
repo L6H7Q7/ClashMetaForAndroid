@@ -77,3 +77,6 @@ google-services.json
 # 本地调试临时产物（截图与 UI dump，勿入库）
 _tmp*.png
 _u*.xml
+
+# Kotlin 编译器缓存（由构建自动生成）
+.kotlin/

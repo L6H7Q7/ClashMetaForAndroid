@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import com.github.kr328.clash.common.Global
+import com.github.kr328.clash.core.model.ConnectionVerification
 import java.util.UUID
 
 class StatusProvider : ContentProvider() {
@@ -71,6 +72,7 @@ class StatusProvider : ContentProvider() {
                 if (!value) {
                     loadedProfile = null
                     subscriptionStatus = null
+                    verifiedConnection = null
                 }
                 field = value
 
@@ -91,6 +93,15 @@ class StatusProvider : ContentProvider() {
         var subscriptionStatus: SubscriptionStatus? = null
         @Volatile
         var loadedProfile: UUID? = null
+
+        /**
+         * 本次连接通过 YouTube 检测后实际使用的组与节点。
+         * ConfigurationModule 在恢复保存的选择之后写入；连接成功通知只认这个值，
+         * 不再从界面侧猜测当前节点。
+         */
+        @Volatile
+        var verifiedConnection: ConnectionVerification? = null
+
         var vpnGeneration: Long = 0
         var vpnRunning: Boolean = false
     }

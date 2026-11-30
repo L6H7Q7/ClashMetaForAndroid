@@ -42,21 +42,24 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         install(SuspendModule(self))
 
         try {
-            if (ServiceStore(self).regionFilter.isNotBlank()) {
-                val ready = select {
-                    config.onFirstProfileReady { true }
-                    close.onEvent {
-                        periodicPause = it.periodicPause
-                        false
-                    }
-                    config.onEvent {
-                        reason = it.message
-                        false
-                    }
+            // 不论是否配置地区偏好，都先等「配置加载 + YouTube 连接验证」完成。
+            // ConfigurationModule 只有在验证通过后才会触发 onFirstProfileReady；
+            // 验证失败会以 LoadException 形式从这里返回，走现有失败流程
+            // （reason -> 停止服务 -> 失败通知），不会出现「VPN 已建立但节点
+            // 其实不可用」的中间状态。
+            val ready = select {
+                config.onFirstProfileReady { true }
+                close.onEvent {
+                    periodicPause = it.periodicPause
+                    false
                 }
-                if (!ready)
-                    return@clashRuntime
+                config.onEvent {
+                    reason = it.message
+                    false
+                }
             }
+            if (!ready)
+                return@clashRuntime
             tun.open()
             connectionNotifications.transportReady()
 

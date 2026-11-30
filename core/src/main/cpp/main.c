@@ -214,6 +214,20 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeHealthCheckAll(JNIEnv *env,
     healthCheckAll();
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeVerifyConnection(JNIEnv *env, jobject thiz) {
+    TRACE_METHOD();
+
+    // 同步执行：用 YouTube 检测地址验证候选节点，返回 JSON。
+    // 调用方（ConfigurationModule）必须放在 IO 线程。
+    scoped_string response = verifyConnection();
+
+    if (response == NULL)
+        return NULL;
+
+    return new_string(response);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativePatchSelector(JNIEnv *env, jobject thiz,
                                                                    jstring selector, jstring name) {

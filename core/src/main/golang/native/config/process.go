@@ -11,6 +11,7 @@ import (
 	"github.com/dlclark/regexp2"
 
 	"cfa/native/common"
+	"cfa/native/connection"
 
 	"github.com/metacubex/mihomo/common/utils"
 	"github.com/metacubex/mihomo/config"
@@ -164,11 +165,11 @@ const regionFilterKey = "region-filter"
 
 // regionPreferredGroupName 是动态生成的地区优选组名称。放在名字里带 emoji
 // 是为了在组列表里一眼可辨，且不会与常见机场的组名撞名。
-const regionPreferredGroupName = "🌏 地区优选"
+//
+// 与 connection 包共用同一个常量：连接验证要靠这个前缀找到地区组，
+// 两边各写一份字符串迟早会漂移。
+const regionPreferredGroupName = connection.RegionGroupName
 const regionPriorityGroupKey = "x-cmfa-region-priority"
-
-// defaultRegionTestURL 在没有可参考的 url-test 组时使用的测速地址。
-const defaultRegionTestURL = "https://www.gstatic.com/generate_204"
 
 // proxyGroupTypeAuto 列出「会自动测速选节点」的组类型，只有这些组的 proxies
 // 列表需要剔除假节点。其余类型（select/relay 等）保持原样。
@@ -222,6 +223,12 @@ func readRegionFilter() string {
 		return ""
 	}
 	return strings.TrimSpace(probe.RegionFilter)
+}
+
+// ReadRegionFilterList 返回用户勾选的地区（保持勾选顺序）。
+// 连接验证用它决定「先日本、再美国」的尝试顺序。
+func ReadRegionFilterList() []string {
+	return parseRegionFilter(readRegionFilter())
 }
 
 // parseRegionFilter 保留用户勾选顺序，忽略未知和重复地区。
@@ -311,18 +318,14 @@ func proxyNamesOf(group map[string]any) []any {
 	}
 }
 
-// pickTestURL 从现有 url-test 组里抄一个测速地址，找不到就用默认值。
-// 抄现成的好处是尊重机场给的测速目标（有些机场对特定地址有优化）。
-func pickTestURL(groups []map[string]any) string {
-	for _, group := range groups {
-		if groupType, _ := group["type"].(string); groupType != "url-test" {
-			continue
-		}
-		if url, ok := group["url"].(string); ok && url != "" {
-			return url
-		}
-	}
-	return defaultRegionTestURL
+// pickTestURL 统一返回 YouTube 连接检测地址。
+//
+// 以前这里抄机场 url-test 组的 url，导致「界面上的延迟」与「连接前验证」
+// 用的是两个不同的地址：机场常用 gstatic，Mihomo 对 gstatic 的 200/302
+// 也可能报正延迟，于是自动选点会选中 YouTube 打不开的节点。现在 Windows
+// 端与安卓端都只认 https://www.youtube.com/generate_204?cvr_connection_check=1。
+func pickTestURL(_ []map[string]any) string {
+	return connection.TestURL
 }
 
 func applyRegionPreference(cfg *config.RawConfig, regions []string) {
@@ -386,6 +389,11 @@ func applyRegionPreference(cfg *config.RawConfig, regions []string) {
 		group := map[string]any{
 			"name": name, "type": "url-test", "url": testURL, "interval": 300,
 			"tolerance": 0, "lazy": false, "hidden": true,
+			// 与 Windows 相同的检测口径：单节点 3 秒，只接受 HTTP 204。
+			// timeout 是单节点测速超时（毫秒），expected-status 决定
+			// extra 历史里该节点是否记为 alive。
+			"timeout":         connection.TestTimeoutMillis,
+			"expected-status": connection.ExpectedStatusText,
 		}
 		if len(nodes) > 0 {
 			group["proxies"] = nodes
@@ -406,13 +414,13 @@ func applyRegionPreference(cfg *config.RawConfig, regions []string) {
 		if len(nodes) == 0 && len(providers) == 0 {
 			continue
 		}
-		name := reserveName(preferred + " - " + region)
+		name := reserveName(preferred + connection.RegionSeparator + region)
 		ordered = append(ordered, name)
 		filter := `·\s*` + regexp.QuoteMeta(region) + `\s*\|`
 		testGroups = append(testGroups, makeTestGroup(name, nodes, filter))
 	}
 
-	fastest := reserveName(preferred + " - 自动选择")
+	fastest := reserveName(preferred + connection.RegionSeparator + connection.AutoSelectLabel)
 	testGroups = append(testGroups, makeTestGroup(fastest, allNodes, ""))
 	ordered = append(ordered, fastest)
 	group := map[string]any{

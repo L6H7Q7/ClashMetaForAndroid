@@ -100,18 +100,6 @@ func TestRegionPreferenceRouting(t *testing.T) {
 			}
 		}
 	}
-	for _, probe := range probes[japanFast] {
-		probe.tested = false
-	}
-	if preferredStartupReady(rootMembers, "") {
-		t.Fatal("startup must wait for untested nodes in the highest-priority region")
-	}
-	for _, probe := range probes[japanFast] {
-		probe.tested = true
-	}
-	if !preferredStartupReady(rootMembers, "") {
-		t.Fatal("startup should be ready when the highest-priority region has measured candidates")
-	}
 	assertRoute(regionPreferredGroupName+" - 日本", japanFast)
 	markUnavailable := func(names ...string) {
 		for _, name := range names {
@@ -121,20 +109,8 @@ func TestRegionPreferenceRouting(t *testing.T) {
 		}
 	}
 	markUnavailable(japanSlow, japanFast)
-	if !preferredStartupReady(rootMembers, "") {
-		t.Fatal("failed probes in the first region should permit the next measured region")
-	}
 	assertRoute(regionPreferredGroupName+" - 美国", usFast)
 	markUnavailable(usFast)
-	for _, probe := range probes[germany] {
-		probe.tested = false
-	}
-	if preferredStartupReady(rootMembers, "") {
-		t.Fatal("startup should wait for unrestricted measurements after all preferred regions fail")
-	}
-	for _, probe := range probes[germany] {
-		probe.tested = true
-	}
 	assertRoute(regionPreferredGroupName+" - 自动选择", germany)
 }
 

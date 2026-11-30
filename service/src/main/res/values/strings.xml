@@ -15,6 +15,7 @@
     <string name="notification_vpn_restart_skipped">VPN reconnect skipped</string>
     <string name="notification_vpn_running">VPN service is still running</string>
     <string name="notification_vpn_not_restored">VPN reconnect could not be confirmed</string>
+    <string name="notification_vpn_verify_failed">Connection not restored: %1$s</string>
     <string name="notification_vpn_restored">VPN reconnected</string>
     <string name="notification_vpn_not_paused">Could not pause the VPN for the scheduled update</string>
     <string name="notification_remaining_traffic">%1$s remaining</string>

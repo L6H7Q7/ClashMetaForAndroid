@@ -1,0 +1,33 @@
+=== RUN   TestVerifyAcceptsOnlyHTTP204
+=== RUN   TestVerifyAcceptsOnlyHTTP204/204
+time="2026-11-30T21:43:29.969528500+08:00" level=info msg="[ConnectionCheck] verified route TestGroup -> Test·日本|A (4ms, http://127.0.0.1:64108/generate_204?cvr_connection_check=1)"
+=== RUN   TestVerifyAcceptsOnlyHTTP204/200
+=== RUN   TestVerifyAcceptsOnlyHTTP204/302
+--- PASS: TestVerifyAcceptsOnlyHTTP204 (0.01s)
+    --- PASS: TestVerifyAcceptsOnlyHTTP204/204 (0.01s)
+    --- PASS: TestVerifyAcceptsOnlyHTTP204/200 (0.00s)
+    --- PASS: TestVerifyAcceptsOnlyHTTP204/302 (0.00s)
+=== RUN   TestVerifyRejectsTimeout
+--- PASS: TestVerifyRejectsTimeout (0.20s)
+=== RUN   TestMeasureIgnoresStaleHistory
+--- PASS: TestMeasureIgnoresStaleHistory (0.00s)
+=== RUN   TestVerifyPrefersFirstRegion
+time="2026-11-30T21:43:30.297281000+08:00" level=info msg="[ConnectionCheck] verified route 🌏 地区优选 - 日本 -> Test·日本|A (121ms, http://127.0.0.1:64119/generate_204?cvr_connection_check=1)"
+--- PASS: TestVerifyPrefersFirstRegion (0.12s)
+=== RUN   TestVerifyFallsThroughFailedRegion
+time="2026-11-30T21:43:30.297281000+08:00" level=info msg="[ConnectionCheck] region 日本 failed YouTube check (1 candidates)"
+time="2026-11-30T21:43:30.297812700+08:00" level=info msg="[ConnectionCheck] verified route 🌏 地区优选 - 美国 -> Test·美国|Good (1ms, http://127.0.0.1:64121/generate_204?cvr_connection_check=1)"
+--- PASS: TestVerifyFallsThroughFailedRegion (0.00s)
+=== RUN   TestVerifyWithoutPreferencesPicksFastest
+time="2026-11-30T21:43:30.398607500+08:00" level=info msg="[ConnectionCheck] verified route AutoSelect -> Test·德国|Fast (11ms, http://127.0.0.1:64123/generate_204?cvr_connection_check=1)"
+--- PASS: TestVerifyWithoutPreferencesPicksFastest (0.10s)
+=== RUN   TestVerifyAllCandidatesFail
+time="2026-11-30T21:43:30.399139000+08:00" level=info msg="[ConnectionCheck] region 日本 failed YouTube check (1 candidates)"
+time="2026-11-30T21:43:30.399653700+08:00" level=info msg="[ConnectionCheck] region 美国 failed YouTube check (1 candidates)"
+--- PASS: TestVerifyAllCandidatesFail (0.00s)
+=== RUN   TestVerifyDirectModePreservesBehaviour
+--- PASS: TestVerifyDirectModePreservesBehaviour (0.00s)
+=== RUN   TestVerifyDirectDefaultPassesThrough
+--- PASS: TestVerifyDirectDefaultPassesThrough (0.00s)
+PASS
+ok  	cfa/native/connection	0.475s

@@ -11,10 +11,12 @@ import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.importedDir
 import com.github.kr328.clash.service.util.sendProfileLoaded
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.*
 
 class ConfigurationModule(
@@ -87,9 +89,10 @@ class ConfigurationModule(
 
                 selectionLock.withLock {
                     StatusProvider.loadedProfile = null
+                    StatusProvider.verifiedConnection = null
                     Clash.load(
                         service.importedDir.resolve(active.uuid.toString()),
-                        waitForRegion = !firstProfile.isCompleted,
+                        waitForRegion = false,
                     ).await()
 
                     val remove = SelectionDao().querySelections(active.uuid)
@@ -97,7 +100,25 @@ class ConfigurationModule(
                         .map { it.proxy }
 
                     SelectionDao().removeSelections(active.uuid, remove)
+
+                    // 验证必须放在「恢复保存的选择」之后：
+                    // 否则上一次保存的选择会把刚验证过的节点又切走，
+                    // 通知就会撒谎。Go 侧会把通过 YouTube 检测的最快节点
+                    // 固定下来，并在返回前复核实际出站。
+                    val verification = withContext(Dispatchers.IO) { Clash.verifyConnection() }
+                    if (!verification.ok) {
+                        throw IllegalStateException(
+                            verification.reason.ifBlank { "YouTube 检测未通过" }
+                        )
+                    }
+
+                    StatusProvider.verifiedConnection = verification
                     StatusProvider.loadedProfile = active.uuid
+                    Log.i(
+                        "Connection verified: ${verification.group} -> " +
+                            "${verification.node} (${verification.delay}ms, " +
+                            "${verification.passed}/${verification.checked} passed)"
+                    )
                 }
 
                 StatusProvider.currentProfile = active.name

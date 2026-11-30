@@ -103,9 +103,12 @@ func Load(path string, waitForRegion bool) error {
 	hub.ApplyConfig(cfg)
 
 	app.ApplySubtitlePattern(rawCfg.ClashForAndroid.UiSubtitlePattern)
-	if waitForRegion {
-		waitForPreferredStartup(cfg, rawCfg.ProxyGroup)
-	}
+
+	// 旧的「等待首选地区健康检查」轮询已经移除：
+	// 连接验证改为 Clash.verifyConnection()，在 ConfigurationModule 恢复完
+	// 保存的选择之后主动测 YouTube，并按偏好顺序固定通过检测的最快节点。
+	// 保留 waitForRegion 参数只为兼容现有调用方（load.go 是 native 边界）。
+	_ = waitForRegion
 
 	runtime.GC()
 

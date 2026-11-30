@@ -1,35 +1,32 @@
 # PROJECT —— ClashMetaForAndroid（用户 fork 改造）
 
-> 详细交接见同级文件 `ClashMetaForAndroid-交接.md`。本文件是简版索引。
+> 详细交接见同级文件 `ClashMetaForAndroid-交接.md`；本文件是简版索引。
+> 真机验证记录集中在 `verify-shots/`。
 
-最后更新：2026-11-28
+最后更新：2026-11-30
 
 ---
 
 ## 一、这次做了什么
 
-在 CMFA（ClashMeta for Android）的**个人 fork** 上做界面与功能改造，目标是把首页做成三行左对齐的信息卡，并补上几个实用的自动化能力。
+在 CMFA（ClashMeta for Android）的**个人 fork** 上做界面与自动化改造。
 
-**已完成的：**
+**本批（2026-11-30）：连接前 YouTube 验证 + 通知如实化**
 
-1. **首页模式独立入口** —— 「规则/全局/直连」切换从卡片里拆出成独立一项，代理行副标题改显示当前节点（提交 `11c7539e`）
-2. **订阅链接导入修复** —— 修掉 App 内订阅 URL 导入失败，并补上失败原因提示（提交 `798af2d9`）
-3. **首页卡片三行左对齐**（提交 `66177e3a`，17 文件 +409/−22）
-   - 卡片文字区改为 `0dp` + `layout_weight=1`，新增第三行 `subtext2`
-   - 运行卡片：`运行中` / 节点名 / 已转发流量
-   - 配置卡片：`配置` / 配置名 / 「剩余 X GB · MM-DD 到期」
-   - 空值整行 `GONE` 不占位（实测验证：下方入口上移 30px）
-   - 真机实测三行左边缘全部 `x=306`，偏差 0 像素
-   - 配套验证文档 `verify-shots/第2批-三行左对齐验证.md`
-4. **内核层剔除假节点 + 地区优选组**（提交 `68d5c24a`，`process.go` +281 行）
-   - 无条件剔除 `url-test`/`fallback`/`load-balance` 三类自动组里的广告文案假节点
-   - 按 `region-filter` 字段生成 `🌏 地区优选` url-test 组
+1. **统一检测标准**：自动选点与连接成功通知都改用与 Windows 客户端（clash-verge-rev）相同的检测口径——`https://www.youtube.com/generate_204?cvr_connection_check=1`、单节点 3 秒、只接受 HTTP 204。
+2. **地区顺序保留**：偏好「日本→美国」时先选日本最快且通过检测的节点；日本全失败才试美国；偏好地区都不可用时取组内通过检测的最快节点；直连模式与 `MATCH,DIRECT` 直接放行。
+3. **先验证再报成功**：配置加载 → 恢复保存的选择 → 验证 → 复核实际出站，四步走完才发「连接成功」，通知里带实际配置名与节点名；验证失败按现有失败流程停止 VPN 并通知。
+4. **定时更新同一条路**：定时更新后的重连也走验证；失败时通知写「连接未恢复：<原因>」；更新期间用户手动断开则保持断开、跳过重连。
+5. **回执**：`verify-shots/第3批-YouTube连接检测验收.md`（检测逻辑 10 项单测通过；真机 4 项因无连接设备标「未验证」）。
 
-**写了但未提交、未编译验证的：**
+**之前已完成的：**
 
-5. **需求 #2 地区偏好的完整 Kotlin 侧**（15 个修改文件 +178 行，4 个新增文件）—— 设置页入口、地区勾选页（12 个预置地区 × 8 种语言文案）、偏好存储、在 `Clash.load()` 前注入 session override
-
-**尚未开始的：** 需求 #1（未连接也能选节点）、#3（启动时更新订阅）、#4（每 6 小时自动更新 + 自动重连）
+- 首页三行左对齐（提交 `66177e3a`），真机实测左边缘偏差 0 像素
+- 订阅链接导入修复（`798af2d9`）、首页模式独立入口（`11c7539e`）
+- 内核剔除假节点 + 地区优选组（`68d5c24a`）
+- 地区偏好完整 Kotlin 侧（勾选 → session override → 内核造组）
+- 启动时更新订阅、地区优选、自动连接与通知整理（`e0f1534a`）
+- 应用自动启动开关（`288fa5b2`）
 
 ---
 
@@ -39,30 +36,37 @@
 工程根目录   D:\AI\WorkSpace\ClashMetaForAndroid
 交接文档     D:\AI\WorkSpace\ClashMetaForAndroid-交接.md
 
-首页三行布局
-  design/src/main/res/layout/component_large_action_label.xml   ← 三行结构核心
-  design/src/main/res/layout/design_main.xml                    ← 三张卡片的变量绑定
-  design/src/main/res/values/attrs.xml                          ← subtext2 属性声明
-  design/src/main/res/values/dimens.xml                         ← large_item_text2_margin
-  design/src/main/java/.../view/LargeActionCard.kt              ← subtext2 setter、空值 GONE
-  design/src/main/java/.../design/MainDesign.kt                 ← setProxyNodeName / setProfileSubscription
-  app/src/main/java/.../MainActivity.kt                         ← 递归下钻、假节点过滤、fetch 时机
+本批核心（YouTube 连接验证）
+  core/src/main/golang/native/connection/check.go        ← 检测标准、地区顺序、旧结果排除、实际出站复核
+  core/src/main/golang/native/connection/check_test.go   ← 10 个单测（204/200/302/超时/地区回退/无偏好/全失败/旧结果/直连/MATCH,DIRECT）
+  core/src/main/golang/native/config/process.go          ← 地区组统一 YouTube 地址 + timeout/expected-status
+  core/src/main/golang/native/config/load.go             ← 移除旧的加载时等待
+  core/src/main/golang/native/tunnel.go                  ← //export verifyConnection
+  core/src/main/cpp/main.c                               ← JNI nativeVerifyConnection
+  core/src/main/java/.../core/model/ConnectionVerification.kt
+  service/src/main/java/.../module/ConfigurationModule.kt ← 恢复选择 → 验证 → 失败抛 LoadException
+  service/src/main/java/.../module/ConnectionNotifications.kt ← 成功通知取验证结果
+  service/src/main/java/.../TunService.kt                ← 验证通过后才 tun.open()
+  service/src/main/java/.../ProfileWorker.kt             ← 定时重连失败原因
+  service/src/main/java/.../StatusProvider.kt            ← verifiedConnection
 
-内核侧（越权产物，需复核）
-  core/src/main/golang/native/config/process.go                 ← patchRegionFilter
+首页三行布局（旧）
+  design/src/main/res/layout/component_large_action_label.xml
+  design/src/main/java/.../design/MainDesign.kt
+  app/src/main/java/.../MainActivity.kt
 
-地区偏好 Kotlin 侧（未提交）
-  app/src/main/java/.../RegionSettingsActivity.kt               ← 新增
-  design/src/main/java/.../design/RegionSettingsDesign.kt       ← 新增
-  design/src/main/res/layout/design_settings_region.xml         ← 新增
-  service/src/main/java/.../module/ConfigurationModule.kt        ← 注入 session override
-  service/src/main/java/.../store/ServiceStore.kt               ← regionFilter 偏好项
-  core/src/main/java/.../core/model/ConfigurationOverride.kt    ← @SerialName("region-filter")
+地区偏好（旧）
+  app/src/main/java/.../RegionSettingsActivity.kt
+  design/src/main/java/.../design/RegionSettingsDesign.kt
+  service/src/main/java/.../store/ServiceStore.kt
+  core/src/main/java/.../core/model/ConfigurationOverride.kt（@SerialName("region-filter")）
 
 验证记录
   verify-shots/第1批验证.md
   verify-shots/订阅导入修复.md
   verify-shots/第2批-三行左对齐验证.md
+  verify-shots/第3批-YouTube连接检测验收.md
+  verify-shots/第3批-go-test.log
 ```
 
 ---
@@ -79,7 +83,17 @@ $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
 ```
 
 - 产出：`app\build\outputs\apk\meta\release\cmfa-2.11.37-meta-arm64-v8a-release.apk`
-- Kotlin/UI 增量 30 秒 ~ 2 分钟；改 Go 内核全量重编 4 个 ABI 约 5-6 分钟
+- Kotlin/UI 增量 30 秒 ~ 2 分钟；改 Go 内核全量重编 4 个 ABI 约 2-6 分钟（8 个任务：alpha/meta × 4 ABI）
+- 只编译 Kotlin：`.\gradlew.bat :service:compileMetaReleaseKotlin`
+
+**Go 单测（桌面可跑，不需要安卓设备）：**
+
+```powershell
+cd core\src\main\golang
+D:\AI\path\Go\go\bin\go.exe test ./native/connection -count=1 -v
+```
+
+- `native/config` 包依赖 linux 平台代码，桌面只能编译不能跑；用 `GOOS=android ... go test -c` 验证可编译。
 
 **装到手机：**
 
@@ -96,6 +110,12 @@ adb pull /sdcard/ui.xml
 # 读 text= 与 bounds=
 ```
 
+**看连接验证日志：**
+
+```powershell
+adb logcat -d -s ClashMetaForAndroid | Select-String 'ConnectionCheck|Connection verified'
+```
+
 **推送（走代理）：**
 
 ```powershell
@@ -108,25 +128,26 @@ git push origin main
 ## 四、踩过的坑和为什么这么设计
 
 **环境类：**
-- **读图必挂** —— 这个环境里 agent 读任何图片都会触发 `unsupported stop reason refusal`，整轮失败。所以 UI 验证一律用 `uiautomator dump` 读控件文字与坐标。已因此废掉 4 个子代理。
+- **读图必挂** —— 这个环境里 agent 读任何图片都会触发 `unsupported stop reason refusal`，整轮失败。所以 UI 验证一律用 `uiautomator dump` 读控件文字与坐标。
 - **编译要 JDK 21** —— `hideapi` 模块按 Java 21 编译，默认 JDK 17 报「无效源发行版: 21」。
 - **`gradlew --stop` 不能与编译连写** —— 停止信号延迟生效会打断刚启动的编译。
 - **vivo 装包返回值不可信** —— `adb install` 会一边报 `INSTALL_FAILED_ABORTED: User rejected permissions` 一边实际装成功。判定只能靠 `lastUpdateTime` 变化 + 设备端 base.apk 的 md5 与本地一致。
-- **启动入口是 `com.github.metacubex.clash.meta/com.github.kr328.clash.MainActivityAlias`** —— 必须写「包名/类名」全形式。
+- **启动入口是 `com.github.kr328.clash.MainActivityAlias`** —— 必须写「包名/类名」全形式。
+- **Go 桌面跑 `native/config` 测试会失败** —— `native/platform` 是 linux-only；给平台包补 Windows 桩又会牵出 `syscall.Setnonblock` 差异，不划算。连接验证因此单独放在 `native/connection` 包（不依赖 app/platform），保证桌面可测。
 
 **数据类：**
-- **第三行「有值才显示」** —— `subscription-userinfo` 响应头决定配置卡第三行有没有内容。KunLunCloud 这条不给头 → 第三行 GONE；另一条配置给数据 → 正常显示。不是布局 bug。
-- **假节点** —— 名字含「剩余流量」「套餐到期」等文案的条目不是真节点，选中即断网，而 url-test 会把它测成最低延迟。所以加了 5 类关键字过滤（Kotlin 侧）+ 内核侧无条件剔除（Go 侧）。
+- **Mihomo 对 200/302 也返回正延迟** —— `Proxy.URLTest` 只在 dial/请求失败时返回 error；状态码不匹配只体现在 `extra[检测地址]`（`alive=false`、`delay=0`）。所以 `measure()` 必须回读 extra，不能只看返回值。
+- **旧测速结果会骗人** —— 历史队列里可能留着上一次的 204；本实现额外要求「最后一条记录时间不早于本次测试开始」。
+- **保存的选择会切走已验证节点** —— `SelectionDao` 在 load 后恢复选择；验证必须放在恢复之后执行，并清掉 Fallback/URLTest 上的固定选择（`ForceSet("")`），否则地区顺序会被旧选择绕过。
+- **组名会带 `(2)` 后缀** —— 重名时 `reserveName` 会加后缀；地区匹配统一用「以 ` - 地区名` 结尾」，不写死完整组名。
+- **假节点** —— 名字含「剩余流量」「套餐到期」等文案的条目不是真节点，选中即断网；Kotlin 侧 5 类关键字过滤 + 内核侧无条件剔除。
 
 **设计取舍：**
-- **三行左对齐而非右侧放置** —— 右侧只有 150dp，节点名被截断、配置名与标题重叠，所以改成三行左对齐、文字区 `0dp` + `layout_weight=1` 撑满。
-- **空值用 `GONE` 而不是 `INVISIBLE`** —— GONE 不占高度，卡片会自然收缩，不留空洞。
-- **地区用预置清单而非扫描订阅** —— 12 个固定地区（香港/台湾/日本/新加坡/美国/韩国/英国/德国/法国/荷兰/泰国），避免依赖节点命名规范。
-- **`region-filter` 注入点放在 `Clash.load()` 紧邻之前** —— 因为 `ClashRuntime` 启停都会 `clearOverride(Session)`，写在界面层的 session 值 VPN 重启就丢，必须每次加载前重新注入。
-
-**流程类：**
-- **子代理不得再派子代理** —— 本次事故：孙子代理越权写了 281 行 Go 并推上公开仓库。
-- **禁止 `git add -A`** —— 会把子模块 `core/src/foss/golang/clash` 的构建副产物（`ca-certificates.crt`）带进提交。要精确点名单个目录。
+- **验证放在 `tun.open()` 之前** —— 内核测速走底层网络直连节点，不需要 VPN 自己；这样 VPN 建立时出口已经是验证过的节点，不会出现「已连接但节点不可用」的中间态。代价是系统 DNS 在 VPN 前不可用时验证会失败（真机待确认）。
+- **验证失败就停 VPN** —— 复用现有 `LoadException` 失败流程，避免静默降级成「已连接但打不开」。
+- **同步 JNI 而不是回调** —— 验证最长 60 秒，放在 `Dispatchers.IO` 调用即可；比新增一套 JNI 回调桥接简单，也更容易在日志里定位。
+- **无偏好时覆盖用户选择** —— 需求明确要求「取组内通过检测的最快节点」，所以验证会 Set 组选择；用户运行中手动改选择不受影响（只在下一次连接时重新验证）。
+- **区间检测地址统一到 YouTube** —— 以前地区组抄机场的 url-test 地址（多为 gstatic），UI 延迟与真实可用性两套标准；现在组、验证、通知都只认 YouTube。
 
 ---
 
@@ -136,20 +157,19 @@ git push origin main
 
 ```powershell
 cd D:\AI\WorkSpace\ClashMetaForAndroid
-git log --oneline -5      # 预期 HEAD = 68d5c24a
-git status --short        # 预期有一批 #2 的 Kotlin 改动未提交
+git log --oneline -5
+git status --short
 ```
 
 **待办（按优先级）：**
 
-1. **编译验证工作区那批 #2 Kotlin 改动** —— 尚未编译过一次，风险最高的一项
-2. **决定 `process.go` 域名正则去留** —— 建议去掉域名规则，只保留 5 类关键字（域名规则可能误删 `hk01.example.com` 这类合法节点）
-3. **修「运行卡片显示组名而非节点名」的 bug** —— 根因是把「内核还没算出节点」误判为「假节点」，且之后没有任何重试。修法：未就绪时第二行留白（不撒谎）+ 连上后延迟补刷 2 次
-4. **提交推送 #2 完整实现**
-5. **需求 #1** 未连接时也能选节点
-6. **需求 #3** 启动时更新一次订阅
-7. **需求 #4** 每 6 小时自动更新 + 自动重连
+1. **真机补验第 3 批第 8–11 项**（无设备，详见 `verify-shots/第3批-YouTube连接检测验收.md` 第五节）：手动启动、打开应用自动连接、定时更新重连、更新期间手动断开。
+2. 若真机上验证在 `tun.open()` 前不稳定：评估把验证移到 `tun.open()` 之后（调整 `ConfigurationModule` 与 `TunService` 的完成信号）。
+3. 把 Go 的失败原因改成 reason code，由 Kotlin 映射多语言文案（目前英文界面会看到中文原因）。
+4. 定时更新缩短间隔的真机验证：临时改 `Profile.kt` 的 `DEFAULT_UPDATE_INTERVAL` 为 1 分钟构建测试包，**验证后改回 6 小时并重新构建**。
+5. 提交并推送本批改动（若尚未推送）。
 
 **待确认事项：**
-- 三行左对齐的**视觉验收**由用户本人完成（agent 不能看图）—— 手机上装的是 17:17 版本，激活配置 KunLunCloud，VPN 断开
-- `?? verify-shots/15-运行卡片节点名.png` 是旧右侧布局时期的过时截图，**不要提交也不要打开**
+
+- 手机（vivo V2507A）当前未连接，`adb devices` 为空；真机项均未验证。
+- 本批未改 `DEFAULT_UPDATE_INTERVAL`，默认仍是 6 小时（`Profile.kt:49`）。

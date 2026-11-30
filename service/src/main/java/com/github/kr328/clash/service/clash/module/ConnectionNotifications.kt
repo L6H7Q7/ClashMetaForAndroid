@@ -16,6 +16,7 @@ import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.model.TunnelState
 import com.github.kr328.clash.core.util.resolveActiveProxyNode
 import com.github.kr328.clash.service.R
+import com.github.kr328.clash.service.StatusProvider
 import com.github.kr328.clash.service.util.sendBroadcastSelf
 
 class ConnectionNotifications(private val service: Service) {
@@ -64,7 +65,11 @@ class ConnectionNotifications(private val service: Service) {
         successSent = true
         service.sendBroadcastSelf(Intent(Intents.ACTION_CLASH_READY))
         if (!periodicReconnect) {
-            val node = runCatching {
+            // 优先使用连接验证的实际出站结果：它由 Go 侧在固定选择之后
+            // 重新沿组链解析并核对过，等于「真的走这个节点」。
+            // 只有在拿不到验证结果时才退回界面侧的解析，避免通知与事实不符。
+            val verifiedNode = StatusProvider.verifiedConnection?.node?.takeIf { it.isNotBlank() }
+            val node = verifiedNode ?: runCatching {
                 if (Clash.queryTunnelState().mode == TunnelState.Mode.Direct) {
                     "DIRECT"
                 } else {
