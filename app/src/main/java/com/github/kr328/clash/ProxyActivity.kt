@@ -8,6 +8,10 @@ import com.github.kr328.clash.design.model.ProxyState
 import com.github.kr328.clash.design.ui.ToastDuration
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
+import com.github.kr328.clash.service.store.ServiceStore
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -16,6 +20,7 @@ import kotlinx.coroutines.sync.withPermit
 
 class ProxyActivity : BaseActivity<ProxyDesign>() {
     override suspend fun main() {
+        val serviceStore = ServiceStore(this)
         val profile = withProfile { queryActive()?.uuid?.toString() }
         val mode = withClash { queryOverride(Clash.OverrideSlot.Session).mode }
         val live = profile != null && withClash { isProxyProfileLoaded(profile) }
@@ -100,9 +105,17 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
                             }
                         }
                         is ProxyDesign.Request.Select -> {
-                            if (profile != null && withClash {
-                                    selectProfileProxy(profile, names[it.index], it.name)
-                                }) {
+                            if (profile == null || states[it.index].now == it.name) return@onReceive
+                            val disableRegion = serviceStore.regionFilter.isNotBlank()
+                            if (disableRegion && !confirmDisableRegion(it.name)) return@onReceive
+                            val switched = runCatching {
+                                withClash { selectProfileProxy(profile, names[it.index], it.name, disableRegion) }
+                            }.getOrDefault(false)
+                            if (switched) {
+                                if (disableRegion) {
+                                    reopen()
+                                    return@onReceive
+                                }
                                 states[it.index].now = it.name
                                 design.requestRedrawVisible()
                             } else {
@@ -137,6 +150,18 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
             }
         }
     }
+
+    private suspend fun confirmDisableRegion(node: String): Boolean =
+        suspendCancellableCoroutine { continuation ->
+            val dialog = MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.region_disable_confirm)
+                .setMessage(getString(R.string.region_disable_message, node))
+                .setPositiveButton(R.string.region_disable_and_switch) { _, _ -> continuation.resume(true) }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> continuation.resume(false) }
+                .setOnCancelListener { continuation.resume(false) }
+                .show()
+            continuation.invokeOnCancellation { runOnUiThread { dialog.dismiss() } }
+        }
 
     private fun reopen() {
         startActivity(ProxyActivity::class.intent)

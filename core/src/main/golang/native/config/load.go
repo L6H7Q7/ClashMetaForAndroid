@@ -78,7 +78,7 @@ func Parse(rawConfig *config.RawConfig) (*config.Config, error) {
 		return nil, err
 	}
 
-	configureRegionFallback(cfg, rawConfig.ProxyGroup)
+	configureRegionSelection(cfg, rawConfig.ProxyGroup)
 	return cfg, nil
 }
 
@@ -106,7 +106,7 @@ func Load(path string, waitForRegion bool) error {
 
 	// 旧的「等待首选地区健康检查」轮询已经移除：
 	// 连接验证改为 Clash.verifyConnection()，在 ConfigurationModule 恢复完
-	// 保存的选择之后主动测 YouTube，并按偏好顺序固定通过检测的最快节点。
+	// 保存的选择之后检测 ChatGPT，并固定通过检测的最快节点。
 	// 保留 waitForRegion 参数只为兼容现有调用方（load.go 是 native 边界）。
 	_ = waitForRegion
 

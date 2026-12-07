@@ -13,7 +13,7 @@ interface IClashManager {
     fun isProxyProfileLoaded(profile: String): Boolean
     suspend fun previewProxyGroupNames(profile: String, excludeNotSelectable: Boolean): List<String>
     suspend fun previewProxyGroup(profile: String, name: String, proxySort: ProxySort): ProxyGroup
-    suspend fun selectProfileProxy(profile: String, group: String, name: String): Boolean
+    suspend fun selectProfileProxy(profile: String, group: String, name: String, disableRegion: Boolean): Boolean
     fun queryConfiguration(): UiConfiguration
     fun queryProviders(): ProviderList
 

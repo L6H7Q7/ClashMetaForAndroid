@@ -67,27 +67,18 @@ class ConfigurationModule(
 
                 Clash.setAgeSecretKey(active.ageSecretKey?.takeIf { it.isNotBlank() })
 
-                // 把地区偏好注入 session override。
-                //
-                // 为什么必须在这里做：ClashRuntime 在启动与销毁时都会调用
-                // clearOverride(Session)，所以界面上写进 session 的任何内容在 VPN
-                // 重启后都会丢失。而 Go 侧 patchRegionFilter 正是在 Clash.load()
-                // 触发的配置处理链里读取该字段，因此注入点必须紧挨 load 之前。
-                //
-                // 未勾选任何地区时写入 null：Go 侧看到空值仍会剔除自动组里的假节点，
-                // 只是不新增「🌏 地区优选」组，行为等同于「未启用地区优选」。
-                run {
-                    val regionFilter = store.regionFilter.trim()
-                    val sessionOverride = Clash.queryOverride(Clash.OverrideSlot.Session)
-
-                    if (sessionOverride.regionFilter != regionFilter.takeIf { it.isNotEmpty() }) {
-                        sessionOverride.regionFilter = regionFilter.takeIf { it.isNotEmpty() }
-
-                        Clash.patchOverride(Clash.OverrideSlot.Session, sessionOverride)
-                    }
-                }
-
                 selectionLock.withLock {
+                    val storedRegion = store.regionFilter.trim().takeIf { it.isNotEmpty() }
+                    val session = Clash.queryOverride(Clash.OverrideSlot.Session)
+                    val previous = StatusProvider.verifiedConnection?.takeIf {
+                        StatusProvider.loadedProfile == active.uuid &&
+                            storedRegion != null && session.regionFilter == storedRegion
+                    }
+                    if (session.regionFilter != storedRegion) {
+                        session.regionFilter = storedRegion
+                        Clash.patchOverride(Clash.OverrideSlot.Session, session)
+                    }
+
                     StatusProvider.loadedProfile = null
                     StatusProvider.verifiedConnection = null
                     Clash.load(
@@ -103,16 +94,21 @@ class ConfigurationModule(
 
                     // 验证必须放在「恢复保存的选择」之后：
                     // 否则上一次保存的选择会把刚验证过的节点又切走，
-                    // 通知就会撒谎。Go 侧会把通过 YouTube 检测的最快节点
+                    // 通知就会撒谎。Go 侧会把通过 ChatGPT 检测的最快节点
                     // 固定下来，并在返回前复核实际出站。
-                    val verification = withContext(Dispatchers.IO) { Clash.verifyConnection() }
-                    if (!verification.ok) {
-                        throw IllegalStateException(
-                            verification.reason.ifBlank { "YouTube 检测未通过" }
-                        )
+                    val verification = withContext(Dispatchers.IO) {
+                        Clash.verifyConnection(previousNode = previous?.node.orEmpty())
                     }
-
-                    StatusProvider.verifiedConnection = verification
+                    if (!verification.ok) {
+                        val reason = verification.reason.ifBlank { "ChatGPT 检测未通过" }
+                        if (previous == null || verification.node != previous.node) {
+                            throw IllegalStateException(reason)
+                        }
+                        ConnectionNotifications.reportFailure(service, reason)
+                        StatusProvider.verifiedConnection = previous
+                    } else {
+                        StatusProvider.verifiedConnection = verification
+                    }
                     StatusProvider.loadedProfile = active.uuid
                     Log.i(
                         "Connection verified: ${verification.group} -> " +

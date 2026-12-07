@@ -1,20 +1,12 @@
-// Package connection 负责「连接前验证」：用与 Windows 客户端完全一致的
-// YouTube 检测标准，确认候选节点真的能打开检测地址，再把最快且通过检测的
-// 节点固定下来，并在返回成功前复核实际出站。
-//
-// 为什么不能只看延迟：
-// mihomo 的 Proxy.URLTest 即使 HTTP 状态码不是 204 也会返回正延迟（只有
-// dial / 请求本身失败才返回 error），状态码是否匹配只记录在该检测地址对应的
-// extra 历史里。因此必须回读 extra[testURL]：alive == true、最后一条记录
-// 的延迟与本次返回值一致、且记录时间不早于本次测试开始，才算真正通过。
-//
-// 本包刻意不依赖 cfa/native/config 或 cfa/native/app，这样可以在普通桌面
-// 环境（非 Android）直接跑单元测试。
 package connection
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -22,16 +14,16 @@ import (
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/common/utils"
 	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/listener/inner"
 	"github.com/metacubex/mihomo/log"
 )
 
-// 与 Windows 客户端（clash-verge-rev region_selection.rs）保持一致：
-// 检测地址固定为 YouTube generate_204，单节点限时 3 秒，只接受 HTTP 204。
+// Keep the probe in sync with Clash Verge Rev.
 const (
-	TestURL            = "https://www.youtube.com/generate_204?cvr_connection_check=1"
+	TestURL            = "https://api.openai.com/compliance/cookie_requirements"
 	TestTimeout        = 3 * time.Second
 	TestTimeoutMillis  = 3000
-	ExpectedStatusText = "204"
+	ExpectedStatusText = "200"
 	OverallTimeout     = 60 * time.Second
 	DefaultConcurrency = 16
 	maxDepth           = 8
@@ -40,9 +32,9 @@ const (
 	RegionGroupName = "🌏 地区优选"
 	// RegionSeparator 与 regionSeparator 一致，供外部构造成员名。
 	RegionSeparator = " - "
-	// AutoSelectLabel 是「全部节点里最快」的兜底组成员后缀。
-	AutoSelectLabel = "自动选择"
 )
+
+const recheckTimeout = 15 * time.Second
 
 var expectedStatus = func() utils.IntRanges[uint16] {
 	ranges, err := utils.NewUnsignedRanges[uint16](ExpectedStatusText)
@@ -61,7 +53,10 @@ type Request struct {
 	// Proxies 使用 tunnel.Proxies()。
 	Proxies map[string]C.Proxy
 	// Preferences 是用户勾选的地区名，保持勾选顺序（例如 ["日本", "美国"]）。
-	Preferences []string
+	Preferences  []string
+	ManualGroup  string
+	ManualNode   string
+	PreviousNode string
 	// TestURL 留空时使用 TestURL；仅单元测试会覆盖。
 	TestURL string
 	// Timeout 留空时使用 TestTimeout。
@@ -88,7 +83,7 @@ type candidate struct {
 	path []string
 }
 
-// Verify 按偏好地区顺序选节点，成功后复核实际出站。
+// Verify selects a candidate and confirms the applied route.
 func Verify(req Request) Result {
 	testURL := req.TestURL
 	if testURL == "" {
@@ -131,12 +126,31 @@ func Verify(req Request) Result {
 	defer cancel()
 
 	var selected bool
-	if regionRoot, ok := findRegionRoot(root, req.Preferences); ok {
-		selected = verifyWithRegions(ctx, req, root, regionRoot, testURL, timeout, concurrency, &result)
+	if len(req.Preferences) > 0 {
+		regionRoot, ok := findRegionRoot(root, req.Preferences)
+		if !ok {
+			result.Reason = "偏好地区没有可测速的节点"
+			return result
+		}
+		selected = verifyRegion(ctx, root, regionRoot, req.Preferences[0], req.PreviousNode, testURL, timeout, concurrency, &result)
 	} else {
-		selected = verifyFastest(ctx, root, testURL, timeout, concurrency, &result)
+		nodes := collectCandidates(root)
+		if req.ManualNode != "" {
+			var manual []candidate
+			for _, item := range nodes {
+				group := root.Name()
+				for _, member := range item.path {
+					if group == req.ManualGroup && member == req.ManualNode {
+						manual = append(manual, item)
+						break
+					}
+					group = member
+				}
+			}
+			nodes = manual
+		}
+		selected = verifyFastest(ctx, root, nodes, testURL, timeout, concurrency, &result)
 	}
-
 	if !selected {
 		return result
 	}
@@ -200,95 +214,50 @@ func isRegionGroup(proxy C.Proxy) bool {
 	return proxy != nil && strings.HasPrefix(proxy.Name(), RegionGroupName)
 }
 
-// verifyWithRegions 实现「1 日本、2 美国」的优先顺序：
-// 依次处理每个地区，第一个有节点通过 YouTube 检测的地区就是结果；
-// 所有偏好地区都失败时，才在「自动选择」组里取全部节点中最快的一个。
-func verifyWithRegions(
-	ctx context.Context,
-	req Request,
-	root C.Proxy,
-	regionRoot C.Proxy,
-	testURL string,
-	timeout time.Duration,
-	concurrency int,
-	result *Result,
-) bool {
+func verifyRegion(ctx context.Context, root, regionRoot C.Proxy, region, previous, testURL string,
+	timeout time.Duration, concurrency int, result *Result) bool {
 	group, ok := regionRoot.Adapter().(outboundgroup.ProxyGroup)
 	if !ok {
 		result.Reason = "地区优选组类型异常"
 		return false
 	}
-
-	// 清掉旧的固定选择：否则上一次保存的「自动选择」会绕过日本优先顺序。
-	clearFixedSelection(root)
-	clearFixedSelection(regionRoot)
-
-	for _, region := range req.Preferences {
-		member := findRegionMember(group, region)
-		if member == nil {
-			log.Infoln("[ConnectionCheck] region %s has no group", region)
-			continue
+	member := findRegionMember(group, region)
+	if member == nil {
+		result.Reason = fmt.Sprintf("偏好地区 %s 没有可测速的节点", region)
+		return false
+	}
+	prefix := []string{member.Name()}
+	if regionRoot.Name() != root.Name() {
+		prefix = []string{regionRoot.Name(), member.Name()}
+	}
+	nodes := collectCandidates(member)
+	for i := range nodes {
+		nodes[i].path = append(append([]string(nil), prefix...), nodes[i].path...)
+	}
+	// A profile refresh rebuilds the selectors. Preserve the previous node
+	// if it is still present in the same preferred region.
+	for _, item := range nodes {
+		if item.node.Name() == previous && applyPath(root, item.path) == nil {
+			result.Node = previous
+			break
 		}
-		nodes := collectCandidates(member)
-		if len(nodes) == 0 {
-			continue
-		}
-
-		best, delay, checked, passed := measureAll(ctx, nodes, testURL, timeout, concurrency)
-		result.Checked += checked
-		result.Passed += passed
-		if best == nil {
-			log.Infoln("[ConnectionCheck] region %s failed YouTube check (%d candidates)", region, checked)
-			continue
-		}
-		if err := selectNode(member, best.node.Name()); err != nil {
-			log.Warnln("[ConnectionCheck] select %s in %s: %s", best.node.Name(), member.Name(), err.Error())
-			continue
-		}
-		result.Group = member.Name()
-		result.Node = best.node.Name()
-		result.Delay = int(delay)
+	}
+	if verifyFastest(ctx, root, nodes, testURL, timeout, concurrency, result) {
 		return true
 	}
-
-	auto := findAutoGroup(group)
-	if auto == nil {
-		result.Reason = "偏好地区都没有通过 YouTube 检测，且没有可用的自动选择组"
-		return false
-	}
-	nodes := collectCandidates(auto)
-	if len(nodes) == 0 {
-		result.Reason = "自动选择组没有可测试的节点"
-		return false
-	}
-	best, delay, checked, passed := measureAll(ctx, nodes, testURL, timeout, concurrency)
-	result.Checked += checked
-	result.Passed += passed
-	if best == nil {
-		result.Reason = fmt.Sprintf("%d 个候选节点均未在 %s 内返回 HTTP 204", result.Checked, timeout)
-		return false
-	}
-	if err := selectNode(auto, best.node.Name()); err != nil {
-		result.Reason = fmt.Sprintf("无法固定已验证节点：%s", err.Error())
-		return false
-	}
-	result.Group = auto.Name()
-	result.Node = best.node.Name()
-	result.Delay = int(delay)
-	return true
+	result.Reason = fmt.Sprintf("偏好地区 %s 的 ChatGPT 检测失败：%s", region, result.Reason)
+	return false
 }
 
-// verifyFastest 用于「没有配置地区偏好」：在默认组内取所有可测节点中
-// 通过 YouTube 检测的最快节点。
 func verifyFastest(
 	ctx context.Context,
 	root C.Proxy,
+	nodes []candidate,
 	testURL string,
 	timeout time.Duration,
 	concurrency int,
 	result *Result,
 ) bool {
-	nodes := collectCandidates(root)
 	if len(nodes) == 0 {
 		result.Reason = "默认组没有可测试的节点"
 		return false
@@ -297,7 +266,7 @@ func verifyFastest(
 	result.Checked = checked
 	result.Passed = passed
 	if best == nil {
-		result.Reason = fmt.Sprintf("%d 个候选节点均未在 %s 内返回 HTTP 204", checked, timeout)
+		result.Reason = fmt.Sprintf("%d 个候选节点均未在 %s 内返回 HTTP 200", checked, timeout)
 		return false
 	}
 	if err := applyPath(root, best.path); err != nil {
@@ -312,16 +281,6 @@ func verifyFastest(
 
 func findRegionMember(group outboundgroup.ProxyGroup, region string) C.Proxy {
 	suffix := RegionSeparator + region
-	for _, member := range group.Proxies() {
-		if strings.HasSuffix(member.Name(), suffix) {
-			return member
-		}
-	}
-	return nil
-}
-
-func findAutoGroup(group outboundgroup.ProxyGroup) C.Proxy {
-	suffix := RegionSeparator + AutoSelectLabel
 	for _, member := range group.Proxies() {
 		if strings.HasSuffix(member.Name(), suffix) {
 			return member
@@ -424,7 +383,7 @@ func measureAll(
 	return best.node, best.delay, checked, passed
 }
 
-// measure 对单个节点执行一次 YouTube 检测。
+// measure 对单个节点执行一次 ChatGPT 检测。
 //
 // 只有同时满足以下条件才算通过：
 //  1. URLTest 没有返回 error；
@@ -507,15 +466,44 @@ func selectNode(group C.Proxy, name string) error {
 	return fmt.Errorf("%s 不支持选择节点", group.Name())
 }
 
-// clearFixedSelection 清除 Fallback / URLTest 上的固定选择，保证地区顺序
-// 或「组内最快」的判定不被上一次保存的选择绕过。
-func clearFixedSelection(proxy C.Proxy) {
-	if proxy == nil {
-		return
+// Recheck verifies the active route without running selection again.
+func Recheck(req Request, expectedNode string) error {
+	root := defaultGroup(req)
+	if root == nil || req.Mode == "direct" || !isTestableNode(root) {
+		return nil
 	}
-	if setter, ok := proxy.Adapter().(interface{ ForceSet(string) }); ok {
-		setter.ForceSet("")
+	leaf, ok := activeLeaf(root)
+	if !ok || leaf.Name() != expectedNode {
+		return fmt.Errorf("ChatGPT 复测时实际出站节点已变化")
 	}
+	transport := &http.Transport{
+		DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
+			return inner.HandleTcp(inner.GetTunnel(), address, root.Name())
+		},
+		DisableKeepAlives: true,
+	}
+	client := &http.Client{
+		Transport:     transport,
+		Timeout:       recheckTimeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	response, err := client.Get(TestURL)
+	if err != nil {
+		return fmt.Errorf("ChatGPT 连接复测失败：%w", err)
+	}
+	defer response.Body.Close()
+	var body struct {
+		ConsentRequired *bool `json:"cookie_consent_required"`
+	}
+	if response.StatusCode != http.StatusOK ||
+		json.NewDecoder(io.LimitReader(response.Body, 8192)).Decode(&body) != nil || body.ConsentRequired == nil {
+		return fmt.Errorf("ChatGPT 未返回有效响应")
+	}
+	leaf, ok = activeLeaf(root)
+	if !ok || leaf.Name() != expectedNode {
+		return fmt.Errorf("ChatGPT 复测时实际出站节点已变化")
+	}
+	return nil
 }
 
 // confirmRoute 沿组链取实际叶子节点，并核对它确实是通过本次检测的节点。
@@ -531,6 +519,21 @@ func confirmRoute(root C.Proxy, expectedNode string, testURL string, delay uint1
 		return leaf.Name(), false
 	}
 	return leaf.Name(), true
+}
+
+// ActiveNode reports the currently selected leaf along the same route used by Verify.
+func ActiveNode(req Request) string {
+	if req.Mode == "direct" {
+		return ""
+	}
+	root := defaultGroup(req)
+	if root == nil {
+		return ""
+	}
+	if leaf, ok := activeLeaf(root); ok {
+		return leaf.Name()
+	}
+	return ""
 }
 
 func activeLeaf(root C.Proxy) (C.Proxy, bool) {

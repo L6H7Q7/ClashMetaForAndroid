@@ -41,9 +41,9 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
     suspend fun setRegionPreference(filter: String) {
         withContext(Dispatchers.Main) {
             binding.regionSelection = RegionSettingsDesign.Region.selectedFrom(filter)
-                .mapIndexed { index, region -> "${index + 1} ${context.getString(region.titleRes)}" }
-                .joinToString("、")
-                .ifEmpty { context.getString(R.string.not_selected) }
+                .firstOrNull()
+                ?.let { context.getString(it.titleRes) }
+                ?: context.getString(R.string.not_selected)
         }
     }
 

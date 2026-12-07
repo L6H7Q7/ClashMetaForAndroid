@@ -17,17 +17,6 @@ import com.github.kr328.clash.service.store.ServiceStore
 import kotlinx.coroutines.Dispatchers
 import kotlin.reflect.KMutableProperty0
 
-/**
- * 地区偏好设置页。
- *
- * 勾选结果以逗号分隔的**中文**地区名存进 [ServiceStore.regionFilter]，与 Go 侧
- * `patchRegionFilter` 读取的 session override 字段共用同一套键（见 process.go 的
- * knownRegions）。这里的键是给内核匹配节点名用的，**不能翻译**；界面上显示的名字
- * 一律走 strings 资源。
- *
- * 勾选后不做即时重载：内核要等下一次配置加载才会认出新地区，由
- * RegionSettingsActivity 在退出时广播 override 变更来触发。
- */
 class RegionSettingsDesign(context: Context) : Design<Unit>(context) {
     /**
      * 与 Go 侧 knownRegions 一一对应的 11 个地区。
@@ -128,13 +117,13 @@ class RegionSettingsDesign(context: Context) : Design<Unit>(context) {
                     title = region.titleRes,
                     valueDispatcher = Dispatchers.Main.immediate,
                 ) {
-                    listener = OnChangedListener(::updateTitles)
+                    listener = OnChangedListener(::updateSwitches)
                 }
             }
         }
 
         binding.content.addView(screen.root)
-        updateTitles()
+        updateSwitches()
     }
 
     private fun propertyOf(region: Region): KMutableProperty0<Boolean> = when (region) {
@@ -151,25 +140,20 @@ class RegionSettingsDesign(context: Context) : Design<Unit>(context) {
         Region.Thailand -> this::thailand
     }
 
-    private fun currentRegions(): List<Region> = Region.selectedFrom(store.regionFilter)
+    private fun currentRegion(): Region? = Region.selectedFrom(store.regionFilter).firstOrNull()
 
-    private fun isSelected(region: Region): Boolean = region in currentRegions()
+    private fun isSelected(region: Region): Boolean = region == currentRegion()
 
-    private fun updateTitles() {
-        val selected = currentRegions()
-        switches.forEach { (region, preference) ->
-            val position = selected.indexOf(region)
-            val name = context.getString(region.titleRes)
-            preference.title = if (position >= 0) "${position + 1} $name" else name
-        }
+    private fun updateSwitches() {
+        val selected = currentRegion()
+        switches.forEach { (region, preference) -> preference.checked = region == selected }
     }
 
     private fun setSelected(region: Region, selected: Boolean) {
-        val regions = currentRegions()
-
-        if (selected == (region in regions))
-            return
-        val updated = if (selected) regions + region else regions - region
-        store.regionFilter = updated.joinToString(",") { it.key }
+        if (selected) {
+            store.regionFilter = region.key
+        } else if (isSelected(region)) {
+            store.regionFilter = ""
+        }
     }
 }

@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class TunnelState(
     val mode: Mode,
+    val activeNode: String,
 ) : Parcelable {
     @Serializable
     enum class Mode {

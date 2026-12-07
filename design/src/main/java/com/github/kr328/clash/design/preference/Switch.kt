@@ -17,6 +17,7 @@ interface SwitchPreference : Preference {
     var icon: Drawable?
     var title: CharSequence?
     var summary: CharSequence?
+    var checked: Boolean
     var listener: OnChangedListener?
 }
 
@@ -49,6 +50,9 @@ fun PreferenceScreen.switch(
             set(value) {
                 binding.summaryView.text = value
             }
+        override var checked: Boolean
+            get() = binding.switchView.isChecked
+            set(value) { binding.switchView.isChecked = value }
         override var listener: OnChangedListener? = null
         override var enabled: Boolean
             get() = binding.root.isEnabled

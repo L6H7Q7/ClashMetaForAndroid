@@ -81,13 +81,20 @@ class ClashManager(private val context: Context) : IClashManager,
         } ?: group.now)
     }
 
-    override suspend fun selectProfileProxy(profile: String, group: String, name: String): Boolean =
+    override suspend fun selectProfileProxy(
+        profile: String,
+        group: String,
+        name: String,
+        disableRegion: Boolean,
+    ): Boolean =
         withContext(Dispatchers.IO) {
             val uuid = UUID.fromString(profile)
             ConfigurationModule.selectionLock.withLock {
                 if (store.activeProfile != uuid || !ImportedDao().exists(uuid))
                     return@withLock false
 
+                val regionEnabled = store.regionFilter.isNotBlank()
+                if (regionEnabled && !disableRegion) return@withLock false
                 val loaded = isProxyProfileLoaded(profile)
                 val candidates = if (loaded)
                     Clash.queryGroup(group, ProxySort.Default)
@@ -98,13 +105,51 @@ class ClashManager(private val context: Context) : IClashManager,
                     candidates.proxies.none { it.name == name })
                     return@withLock false
 
+                if (regionEnabled && loaded) {
+                    return@withLock selectWithRegionDisabled(uuid, group, name)
+                }
                 if (loaded && !Clash.patchSelector(group, name))
                     return@withLock false
 
                 SelectionDao().setSelected(Selection(uuid, group, name))
+                if (regionEnabled) store.regionFilter = ""
                 true
             }
         }
+
+    private suspend fun selectWithRegionDisabled(uuid: UUID, group: String, node: String): Boolean {
+        val session = Clash.queryOverride(Clash.OverrideSlot.Session)
+        val previousRegion = session.regionFilter
+        val path = context.importedDir.resolve(uuid.toString())
+
+        suspend fun reload(region: String?) {
+            session.regionFilter = region
+            Clash.patchOverride(Clash.OverrideSlot.Session, session)
+            Clash.load(path, waitForRegion = false).await()
+            SelectionDao().querySelections(uuid).forEach { Clash.patchSelector(it.proxy, it.selected) }
+        }
+
+        try {
+            reload(null)
+            val selection = Clash.verifyConnection(manualGroup = group, manualNode = node)
+            check(selection.ok) { selection.reason }
+            val recheck = Clash.verifyConnection(expected = selection.node)
+            check(recheck.ok) { recheck.reason }
+            SelectionDao().setSelected(Selection(uuid, group, node))
+            store.regionFilter = ""
+            StatusProvider.verifiedConnection = selection
+            return true
+        } catch (error: Exception) {
+            withContext(NonCancellable) {
+                reload(previousRegion)
+                val restored = Clash.verifyConnection()
+                StatusProvider.verifiedConnection = restored.takeIf { it.ok }
+            }
+            if (error is CancellationException) throw error
+            Log.w("Could not switch to the requested node", error)
+            return false
+        }
+    }
 
     override fun queryConfiguration(): UiConfiguration {
         return Clash.queryConfiguration()

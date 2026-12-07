@@ -341,7 +341,6 @@
     <!-- Предпочтения по регионам: при загрузке конфигурации создаётся группа «🌏 Регион» -->
     <string name="region_preference">Предпочтения по регионам</string>
     <string name="region_category">Приоритетные регионы</string>
-    <string name="region_preference_tips">Регионы проверяются в порядке включения. Для маршрута по умолчанию используется самый быстрый узел первого доступного региона. Чтобы переместить регион в конец списка, выключите и снова включите его.</string>
     <string name="region_hong_kong">Гонконг</string>
     <string name="region_taiwan">Тайвань</string>
     <string name="region_japan">Япония</string>

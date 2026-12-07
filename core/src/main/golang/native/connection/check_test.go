@@ -98,7 +98,7 @@ func newURLTestGroup(t *testing.T, name string, members []C.Proxy, groupURL stri
 	t.Helper()
 	provider := &testProvider{name: name + "-provider", proxies: members}
 	group, err := outboundgroup.NewURLTest(
-		outboundgroup.GroupCommonOption{Name: name, URL: groupURL, ExpectedStatus: "204", TestTimeout: 3000},
+		outboundgroup.GroupCommonOption{Name: name, URL: groupURL, ExpectedStatus: "200", TestTimeout: 3000},
 		outboundgroup.URLTestOption{},
 		newEmptyProxy(),
 		[]P.ProxyProvider{provider},
@@ -129,14 +129,14 @@ func (m regionMember) AliveForTestUrl(url string) bool {
 	return false
 }
 
-func TestVerifyAcceptsOnlyHTTP204(t *testing.T) {
+func TestVerifyAcceptsOnlyHTTP200(t *testing.T) {
 	cases := []struct {
 		name   string
 		status int
 		wantOK bool
 	}{
-		{"204", http.StatusNoContent, true},
-		{"200", http.StatusOK, false},
+		{"200", http.StatusOK, true},
+		{"204", http.StatusNoContent, false},
 		{"302", http.StatusFound, false},
 	}
 
@@ -148,7 +148,7 @@ func TestVerifyAcceptsOnlyHTTP204(t *testing.T) {
 			defer server.Close()
 
 			node := newTestNode("Test·日本|A")
-			testURL := server.URL + "/generate_204?cvr_connection_check=1"
+			testURL := server.URL + "/compliance/cookie_requirements"
 			group, _ := newURLTestGroup(t, "TestGroup", []C.Proxy{node}, testURL)
 
 			result := Verify(Request{
@@ -166,8 +166,8 @@ func TestVerifyAcceptsOnlyHTTP204(t *testing.T) {
 			if tc.wantOK && result.Node != "Test·日本|A" {
 				t.Fatalf("unexpected node: %q", result.Node)
 			}
-			if !tc.wantOK && !strings.Contains(result.Reason, "HTTP 204") {
-				t.Fatalf("failure reason should mention HTTP 204: %q", result.Reason)
+			if !tc.wantOK && !strings.Contains(result.Reason, "HTTP 200") {
+				t.Fatalf("failure reason should mention HTTP 200: %q", result.Reason)
 			}
 		})
 	}
@@ -177,7 +177,7 @@ func TestVerifyRejectsTimeout(t *testing.T) {
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		<-release
-		writer.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusOK)
 	}))
 	defer func() {
 		close(release)
@@ -185,7 +185,7 @@ func TestVerifyRejectsTimeout(t *testing.T) {
 	}()
 
 	node := newTestNode("Test·日本|Slow")
-	testURL := server.URL + "/generate_204?cvr_connection_check=1"
+	testURL := server.URL + "/compliance/cookie_requirements"
 	group, _ := newURLTestGroup(t, "TestGroup", []C.Proxy{node}, testURL)
 
 	result := Verify(Request{
@@ -198,18 +198,18 @@ func TestVerifyRejectsTimeout(t *testing.T) {
 	if result.OK {
 		t.Fatalf("timeout must not pass: %+v", result)
 	}
-	if !strings.Contains(result.Reason, "HTTP 204") {
+	if !strings.Contains(result.Reason, "HTTP 200") {
 		t.Fatalf("unexpected reason: %q", result.Reason)
 	}
 }
 
 func TestMeasureIgnoresStaleHistory(t *testing.T) {
-	status := http.StatusNoContent
+	status := http.StatusOK
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.WriteHeader(status)
 	}))
 	defer server.Close()
-	url := server.URL + "/generate_204?cvr_connection_check=1"
+	url := server.URL + "/compliance/cookie_requirements"
 
 	node := newTestNode("Test·日本|Stale")
 
@@ -220,19 +220,19 @@ func TestMeasureIgnoresStaleHistory(t *testing.T) {
 		t.Fatalf("first probe should pass: delay=%d ok=%v", first, ok)
 	}
 
-	// 同一个地址改成返回 200：旧的 204 结果仍在历史里，但这次必须判定失败。
-	status = http.StatusOK
+	// 同一个地址改成返回 204：旧的 200 结果仍在历史里，但这次必须判定失败。
+	status = http.StatusNoContent
 	secondCtx, secondCancel := context.WithTimeout(context.Background(), time.Second)
 	_, secondOK := measure(secondCtx, node, url, time.Second)
 	secondCancel()
 	if secondOK {
-		t.Fatal("a previous 204 result must not make a later 200 probe pass")
+		t.Fatal("a previous 200 result must not make a later 204 probe pass")
 	}
 }
 
 func TestVerifyPrefersFirstRegion(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		writer.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
 
@@ -240,7 +240,7 @@ func TestVerifyPrefersFirstRegion(t *testing.T) {
 	// 的美国节点。
 	japanNode := newDelayedNode("Test·日本|A", 120*time.Millisecond)
 	usNode := newDelayedNode("Test·美国|A", 20*time.Millisecond)
-	testURL := server.URL + "/generate_204?cvr_connection_check=1"
+	testURL := server.URL + "/compliance/cookie_requirements"
 	root, japanGroup, _ := newRegionLayout(t, []C.Proxy{japanNode}, []C.Proxy{usNode}, []C.Proxy{japanNode, usNode}, testURL)
 
 	result := Verify(Request{
@@ -266,16 +266,54 @@ func TestVerifyPrefersFirstRegion(t *testing.T) {
 	}
 }
 
-func TestVerifyFallsThroughFailedRegion(t *testing.T) {
+func TestActiveNodeFollowsModeAfterRegionVerification(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		writer.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	japan := newTestNode("Test·日本|大阪")
+	us := newTestNode("Test·美国|A")
+	root, _, _ := newRegionLayout(t, []C.Proxy{japan}, []C.Proxy{us}, []C.Proxy{japan, us}, server.URL)
+	global, _ := newURLTestGroup(t, "GLOBAL", []C.Proxy{japan}, server.URL)
+	request := Request{
+		Mode:        "rule",
+		Rules:       []C.Rule{testRule{target: root.Name()}},
+		Proxies:     map[string]C.Proxy{root.Name(): root, "GLOBAL": global},
+		Preferences: []string{"美国"},
+		TestURL:     server.URL,
+	}
+	if result := Verify(request); !result.OK || result.Node != us.Name() {
+		t.Fatalf("expected US node after verification, got %+v", result)
+	}
+
+	for _, test := range []struct{ mode, want string }{
+		{mode: "rule", want: us.Name()},
+		{mode: "global", want: japan.Name()},
+		{mode: "direct", want: ""},
+		{mode: "rule", want: us.Name()},
+	} {
+		request.Mode = test.mode
+		if got := ActiveNode(request); got != test.want {
+			t.Errorf("%s mode: ActiveNode = %q, want %q", test.mode, got, test.want)
+		}
+	}
+	request.Rules = nil
+	if got := ActiveNode(request); got != japan.Name() {
+		t.Errorf("rule mode without MATCH: ActiveNode = %q, want %q", got, japan.Name())
+	}
+}
+
+func TestVerifyDoesNotFallThroughFailedRegion(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
 
 	// 日本节点直接连不上；美国节点正常。
 	japanNode := newFailingNode("Test·日本|Broken")
 	usNode := newTestNode("Test·美国|Good")
-	testURL := server.URL + "/generate_204?cvr_connection_check=1"
+	testURL := server.URL + "/compliance/cookie_requirements"
 	root, _, _ := newRegionLayout(t, []C.Proxy{japanNode}, []C.Proxy{usNode}, []C.Proxy{japanNode, usNode}, testURL)
 
 	result := Verify(Request{
@@ -286,14 +324,8 @@ func TestVerifyFallsThroughFailedRegion(t *testing.T) {
 		TestURL:     testURL,
 		Timeout:     time.Second,
 	})
-	if !result.OK {
-		t.Fatalf("expected fallback to the US, got %+v", result)
-	}
-	if result.Node != "Test·美国|Good" {
-		t.Fatalf("expected US node, got %q", result.Node)
-	}
-	if !strings.Contains(result.Group, "美国") {
-		t.Fatalf("expected US group, got %q", result.Group)
+	if result.OK || result.Node != "" || result.Checked != 1 {
+		t.Fatalf("expected only the preferred region to be tested and no selection, got %+v", result)
 	}
 	if japanNode.LastDelayForTestUrl(result.TestURL) != math.MaxUint16 {
 		t.Fatal("the failed Japan node must not be reported as alive")
@@ -302,13 +334,13 @@ func TestVerifyFallsThroughFailedRegion(t *testing.T) {
 
 func TestVerifyWithoutPreferencesPicksFastest(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		writer.WriteHeader(http.StatusNoContent)
+		writer.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
 
 	slowNode := newDelayedNode("Test·德国|Slow", 100*time.Millisecond)
 	fastNode := newDelayedNode("Test·德国|Fast", 10*time.Millisecond)
-	testURL := server.URL + "/generate_204?cvr_connection_check=1"
+	testURL := server.URL + "/compliance/cookie_requirements"
 	group, _ := newURLTestGroup(t, "AutoSelect", []C.Proxy{slowNode, fastNode}, testURL)
 
 	result := Verify(Request{
@@ -331,13 +363,13 @@ func TestVerifyWithoutPreferencesPicksFastest(t *testing.T) {
 
 func TestVerifyAllCandidatesFail(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		writer.WriteHeader(http.StatusOK)
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
 
 	nodeA := newTestNode("Test·日本|A")
 	nodeB := newTestNode("Test·美国|B")
-	testURL := server.URL + "/generate_204?cvr_connection_check=1"
+	testURL := server.URL + "/compliance/cookie_requirements"
 	root, _, _ := newRegionLayout(t, []C.Proxy{nodeA}, []C.Proxy{nodeB}, []C.Proxy{nodeA, nodeB}, testURL)
 
 	result := Verify(Request{
@@ -349,7 +381,7 @@ func TestVerifyAllCandidatesFail(t *testing.T) {
 		Timeout:     time.Second,
 	})
 	if result.OK {
-		t.Fatalf("all candidates returning 200 must fail: %+v", result)
+		t.Fatalf("all candidates returning 204 must fail: %+v", result)
 	}
 	if result.Checked == 0 || result.Passed != 0 {
 		t.Fatalf("unexpected counters: %+v", result)
@@ -384,7 +416,7 @@ func newRegionLayout(t *testing.T, japan, us, all []C.Proxy, groupURL string) (C
 	t.Helper()
 	japanProxy, japanGroup := newURLTestGroup(t, RegionGroupName+RegionSeparator+"日本", japan, groupURL)
 	usProxy, usGroup := newURLTestGroup(t, RegionGroupName+RegionSeparator+"美国", us, groupURL)
-	autoProxy, _ := newURLTestGroup(t, RegionGroupName+RegionSeparator+AutoSelectLabel, all, groupURL)
+	autoProxy, _ := newURLTestGroup(t, RegionGroupName+RegionSeparator+"自动选择", all, groupURL)
 
 	members := []C.Proxy{
 		regionMember{Proxy: japanProxy, group: japanGroup},
@@ -393,7 +425,7 @@ func newRegionLayout(t *testing.T, japan, us, all []C.Proxy, groupURL string) (C
 	}
 	provider := &testProvider{name: "region-provider", proxies: members}
 	fallback, err := outboundgroup.NewFallback(
-		outboundgroup.GroupCommonOption{Name: RegionGroupName, URL: groupURL, ExpectedStatus: "204", TestTimeout: 3000},
+		outboundgroup.GroupCommonOption{Name: RegionGroupName, URL: groupURL, ExpectedStatus: "200", TestTimeout: 3000},
 		outboundgroup.FallbackOption{},
 		newEmptyProxy(),
 		[]P.ProxyProvider{provider},

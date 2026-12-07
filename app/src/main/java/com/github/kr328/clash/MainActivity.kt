@@ -22,9 +22,8 @@ import com.github.kr328.clash.util.stopClashService
 import com.github.kr328.clash.util.withClash
 import com.github.kr328.clash.util.withProfile
 import com.github.kr328.clash.core.Clash
-import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.model.TunnelState
-import com.github.kr328.clash.core.util.resolveActiveProxyNode
+import com.github.kr328.clash.core.util.isProxyNodeLabel
 import com.github.kr328.clash.service.clash.module.ConnectionNotifications
 import com.github.kr328.clash.service.model.Profile
 import com.github.kr328.clash.service.store.ServiceStore
@@ -185,14 +184,14 @@ class MainActivity : BaseActivity<MainDesign>() {
             expire = active?.expire ?: 0L
         )
 
-        fetchActiveProxy(state.mode)
+        fetchActiveProxy(state)
     }
 
     private suspend fun MainDesign.fetchActiveProxy(
-        mode: TunnelState.Mode? = null
+        state: TunnelState? = null
     ) {
         val active = if (clashRunning && profileReady)
-            queryActiveProxyNode(mode ?: withClash { queryTunnelState().mode })
+            (state ?: withClash { queryTunnelState() }).activeNode.takeIf { it.isProxyNodeLabel() }
         else
             null
 
@@ -200,18 +199,6 @@ class MainActivity : BaseActivity<MainDesign>() {
             return
         displayedProxyNode = active
         setProxyNodeName(active)
-    }
-
-    /** 沿当前选择查找真实节点，暂时不可用时留空。 */
-    private suspend fun queryActiveProxyNode(mode: TunnelState.Mode): String? {
-        if (!clashRunning || mode == TunnelState.Mode.Direct)
-            return null
-
-        return withClash {
-            resolveActiveProxyNode(queryProxyGroupNames(false)) { name ->
-                queryProxyGroup(name, ProxySort.Default)
-            }
-        }
     }
 
     private suspend fun MainDesign.fetchTraffic() {

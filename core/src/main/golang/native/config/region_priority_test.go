@@ -1,36 +1,12 @@
 package config
 
 import (
-	"math"
 	"reflect"
 	"testing"
 
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/config"
-	C "github.com/metacubex/mihomo/constant"
 )
-
-type measuredRegionNode struct {
-	C.Proxy
-	delay  uint16
-	tested bool
-}
-
-func (p *measuredRegionNode) AliveForTestUrl(string) bool {
-	return p.tested && p.delay < math.MaxUint16
-}
-func (p *measuredRegionNode) LastDelayForTestUrl(string) uint16 {
-	if !p.tested {
-		return math.MaxUint16
-	}
-	return p.delay
-}
-func (p *measuredRegionNode) ExtraDelayHistories() map[string]C.ProxyState {
-	if !p.tested {
-		return nil
-	}
-	return map[string]C.ProxyState{"": {History: []C.DelayHistory{{Delay: p.delay}}}}
-}
 
 func TestRegionPreferenceRouting(t *testing.T) {
 	const (
@@ -68,50 +44,26 @@ func TestRegionPreferenceRouting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := parsed.Proxies[regionPreferredGroupName].Adapter().(*outboundgroup.Fallback)
+	root := parsed.Proxies[regionPreferredGroupName].Adapter().(outboundgroup.ProxyGroup)
 	global := parsed.Proxies["GLOBAL"].Adapter().(globalRegionGroup)
 	if global.Now() != regionPreferredGroupName {
 		t.Fatalf("global route = %q, want %q", global.Now(), regionPreferredGroupName)
 	}
 	rootMembers := root.Proxies()
-	if len(rootMembers) != 3 {
-		t.Fatalf("wanted Japan, the US and the unrestricted speed test, got %d entries", len(rootMembers))
+	if len(rootMembers) != 1 {
+		t.Fatalf("wanted only Japan, got %d entries", len(rootMembers))
 	}
-	probes := map[string][]*measuredRegionNode{}
-	delays := map[string]uint16{japanSlow: 180, japanFast: 100, usFast: 40, germany: 20, singapore: 150}
-	for _, member := range rootMembers {
-		nodes := member.Adapter().(*outboundgroup.URLTest).Proxies()
-		for index, node := range nodes {
-			probe := &measuredRegionNode{Proxy: node, delay: delays[node.Name()], tested: true}
-			probes[node.Name()] = append(probes[node.Name()], probe)
-			nodes[index] = probe
-		}
+	region := rootMembers[0].Adapter().(outboundgroup.ProxyGroup)
+	var names []string
+	for _, node := range region.Proxies() {
+		names = append(names, node.Name())
 	}
-
-	assertRoute := func(groupName, nodeName string) {
-		t.Helper()
-		current := root.Unwrap(nil, false)
-		if current.Name() != groupName {
-			t.Fatalf("route = %q, want %q", current.Name(), groupName)
-		}
-		if nodeName != "" {
-			if node := current.Adapter().(outboundgroup.ProxyGroup).Now(); node != nodeName {
-				t.Fatalf("fastest in %q = %q, want %q", groupName, node, nodeName)
-			}
-		}
+	if !reflect.DeepEqual(names, []string{"REJECT", japanSlow, japanFast}) {
+		t.Fatalf("preferred group contains %v", names)
 	}
-	assertRoute(regionPreferredGroupName+" - 日本", japanFast)
-	markUnavailable := func(names ...string) {
-		for _, name := range names {
-			for _, probe := range probes[name] {
-				probe.delay = math.MaxUint16
-			}
-		}
+	if region.Now() != "REJECT" {
+		t.Fatalf("preferred group must stay closed before verification, got %q", region.Now())
 	}
-	markUnavailable(japanSlow, japanFast)
-	assertRoute(regionPreferredGroupName+" - 美国", usFast)
-	markUnavailable(usFast)
-	assertRoute(regionPreferredGroupName+" - 自动选择", germany)
 }
 
 func TestRegionPreferenceWithoutMatchingNodes(t *testing.T) {
@@ -124,8 +76,9 @@ func TestRegionPreferenceWithoutMatchingNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := parsed.Proxies[regionPreferredGroupName].Adapter().(*outboundgroup.Fallback)
-	if selected := root.Unwrap(nil, false); selected.Name() != regionPreferredGroupName+" - 自动选择" {
-		t.Fatalf("unexpected fallback group: %s", selected.Name())
+	preferred := parsed.Proxies[regionPreferredGroupName].Adapter().(outboundgroup.ProxyGroup)
+	region := preferred.Proxies()[0].Adapter().(outboundgroup.ProxyGroup)
+	if len(region.Proxies()) != 1 || region.Now() != "REJECT" {
+		t.Fatalf("an empty region must stay closed, got %q", region.Now())
 	}
 }

@@ -297,7 +297,10 @@
     <!-- 地区偏好：勾选后由内核在加载配置时生成「🌏 地区优选」组 -->
     <string name="region_preference">地区偏好</string>
     <string name="region_category">优先地区</string>
-    <string name="region_preference_tips">地区按勾选顺序尝试。默认流量使用第一个有可用节点的地区，并在该地区内选择测速最快的节点。取消勾选后再勾选，可把该地区移到末尾。</string>
+    <string name="region_preference_tips">只选一个地区，仅在该地区测速 ChatGPT。全部失败时只提醒，不自动切换。</string>
+    <string name="region_disable_confirm">关闭偏好地区？</string>
+    <string name="region_disable_message">要关闭偏好地区并切换到「%1$s」吗？</string>
+    <string name="region_disable_and_switch">关闭并切换</string>
     <string name="region_hong_kong">香港</string>
     <string name="region_taiwan">台湾</string>
     <string name="region_japan">日本</string>

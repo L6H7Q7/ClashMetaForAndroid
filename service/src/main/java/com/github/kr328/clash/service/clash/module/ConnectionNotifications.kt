@@ -49,9 +49,9 @@ class ConnectionNotifications(private val service: Service) {
 
     @Synchronized
     fun stopped(reason: String?, periodicPause: Boolean) {
-        if (!started || periodicPause || (periodicReconnect && !successSent))
+        if (!started || periodicPause || (periodicReconnect && !successSent && reason == null))
             return
-        if (!successSent && reason != null) {
+        if (reason != null) {
             reportFailure(service, reason)
         } else {
             post(service, R.id.nf_disconnect, R.string.notification_disconnected, reason ?: profileName)

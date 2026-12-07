@@ -13,13 +13,8 @@ import (
 	"cfa/native/tunnel"
 )
 
-// verifyConnection 用与 Windows 相同的 YouTube 标准验证候选节点，
-// 按地区偏好固定最快且通过 HTTP 204 的节点，并返回 JSON 结果。
-//
-// 同步执行（最长约 OverallTimeout），Kotlin 侧必须在 IO 线程调用。
-//
 //export verifyConnection
-func verifyConnection() (response *C.char) {
+func verifyConnection(expectedNode, manualGroup, manualNode, previousNode C.c_string) (response *C.char) {
 	defer func() {
 		if r := recover(); r != nil {
 			response = marshalJson(connection.Result{
@@ -28,12 +23,24 @@ func verifyConnection() (response *C.char) {
 		}
 	}()
 
-	result := connection.Verify(connection.Request{
-		Mode:        tunnel.QueryMode(),
-		Rules:       tunnel.Rules(),
-		Proxies:     tunnel.Proxies(),
-		Preferences: config.ReadRegionFilterList(),
-	})
+	request := connection.Request{
+		Mode:         tunnel.QueryMode(),
+		Rules:        tunnel.Rules(),
+		Proxies:      tunnel.Proxies(),
+		Preferences:  config.ReadRegionFilterList(),
+		ManualGroup:  C.GoString(manualGroup),
+		ManualNode:   C.GoString(manualNode),
+		PreviousNode: C.GoString(previousNode),
+	}
+	if expected := C.GoString(expectedNode); expected != "" {
+		result := connection.Result{Node: expected, OK: true}
+		if err := connection.Recheck(request, expected); err != nil {
+			result.OK = false
+			result.Reason = err.Error()
+		}
+		return marshalJson(result)
+	}
+	result := connection.Verify(request)
 
 	return marshalJson(result)
 }
@@ -41,10 +48,16 @@ func verifyConnection() (response *C.char) {
 //export queryTunnelState
 func queryTunnelState() *C.char {
 	mode := tunnel.QueryMode()
+	node := connection.ActiveNode(connection.Request{
+		Mode:    mode,
+		Rules:   tunnel.Rules(),
+		Proxies: tunnel.Proxies(),
+	})
 
 	response := &struct {
-		Mode string `json:"mode"`
-	}{mode}
+		Mode       string `json:"mode"`
+		ActiveNode string `json:"activeNode"`
+	}{Mode: mode, ActiveNode: node}
 
 	return marshalJson(response)
 }

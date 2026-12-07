@@ -146,15 +146,14 @@ object Clash {
         Bridge.nativeHealthCheckAll()
     }
 
-    /**
-     * 用与 Windows 相同的 YouTube 检测标准验证候选节点，按地区偏好固定
-     * 通过 HTTP 204 的最快节点，并返回实际出站信息。
-     *
-     * 这是同步 JNI 调用（最长约 60 秒），必须在 IO 线程执行；
-     * 失败时返回 ok=false 与可读原因，不抛异常。
-     */
-    fun verifyConnection(): ConnectionVerification {
-        val json = Bridge.nativeVerifyConnection()
+    /** Runs synchronously and must be called on an IO thread. */
+    fun verifyConnection(
+        expected: String = "",
+        manualGroup: String = "",
+        manualNode: String = "",
+        previousNode: String = "",
+    ): ConnectionVerification {
+        val json = Bridge.nativeVerifyConnection(expected, manualGroup, manualNode, previousNode)
             ?: return ConnectionVerification(reason = "连接验证没有返回结果")
 
         return try {

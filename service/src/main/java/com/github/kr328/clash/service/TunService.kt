@@ -10,6 +10,7 @@ import com.github.kr328.clash.common.compat.pendingIntentFlags
 import com.github.kr328.clash.common.constants.Components
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.log.Log
+import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
 import com.github.kr328.clash.service.model.AccessControlMode
@@ -42,7 +43,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         install(SuspendModule(self))
 
         try {
-            // 不论是否配置地区偏好，都先等「配置加载 + YouTube 连接验证」完成。
+            // 不论是否配置地区偏好，都先等「配置加载 + ChatGPT 连接验证」完成。
             // ConfigurationModule 只有在验证通过后才会触发 onFirstProfileReady；
             // 验证失败会以 LoadException 形式从这里返回，走现有失败流程
             // （reason -> 停止服务 -> 失败通知），不会出现「VPN 已建立但节点
@@ -61,6 +62,9 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
             if (!ready)
                 return@clashRuntime
             tun.open()
+            val verified = checkNotNull(StatusProvider.verifiedConnection)
+            val recheck = withContext(Dispatchers.IO) { Clash.verifyConnection(expected = verified.node) }
+            check(recheck.ok) { recheck.reason }
             connectionNotifications.transportReady()
 
             while (isActive) {

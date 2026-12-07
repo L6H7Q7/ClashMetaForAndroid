@@ -28,7 +28,7 @@ object Bridge {
     external fun nativeQueryGroup(name: String, sort: String): String?
     external fun nativeHealthCheck(completable: CompletableDeferred<Unit>, name: String)
     external fun nativeHealthCheckAll()
-    external fun nativeVerifyConnection(): String?
+    external fun nativeVerifyConnection(expected: String, group: String, node: String, previous: String): String?
     external fun nativePatchSelector(selector: String, name: String): Boolean
     external fun nativeFetchAndValid(
         completable: FetchCallback,

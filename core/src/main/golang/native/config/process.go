@@ -318,23 +318,14 @@ func proxyNamesOf(group map[string]any) []any {
 	}
 }
 
-// pickTestURL 统一返回 YouTube 连接检测地址。
-//
-// 以前这里抄机场 url-test 组的 url，导致「界面上的延迟」与「连接前验证」
-// 用的是两个不同的地址：机场常用 gstatic，Mihomo 对 gstatic 的 200/302
-// 也可能报正延迟，于是自动选点会选中 YouTube 打不开的节点。现在 Windows
-// 端与安卓端都只认 https://www.youtube.com/generate_204?cvr_connection_check=1。
-func pickTestURL(_ []map[string]any) string {
-	return connection.TestURL
-}
-
 func applyRegionPreference(cfg *config.RawConfig, regions []string) {
 	if len(regions) == 0 {
 		return
 	}
 
-	candidates := make(map[string][]string, len(regions))
-	var allNodes []string
+	region := regions[0]
+	var nodes []string
+
 	usedNames := groupNameSet(cfg.ProxyGroup)
 	providers := make([]string, 0, len(cfg.ProxyProvider))
 	for name := range cfg.ProxyProvider {
@@ -351,13 +342,9 @@ func applyRegionPreference(cfg *config.RawConfig, regions []string) {
 		if isFakeProxyName(name) {
 			continue
 		}
-		allNodes = append(allNodes, name)
-		if region, ok := extractRegion(name); ok {
-			candidates[region] = append(candidates[region], name)
+		if detected, ok := extractRegion(name); ok && detected == region {
+			nodes = append(nodes, name)
 		}
-	}
-	if len(allNodes) == 0 && len(providers) == 0 {
-		return
 	}
 
 	defaultIndex := len(cfg.Rule)
@@ -383,54 +370,27 @@ func applyRegionPreference(cfg *config.RawConfig, regions []string) {
 		return name
 	}
 	preferred := reserveName(regionPreferredGroupName)
-	testURL := pickTestURL(cfg.ProxyGroup)
-	filterOut := strings.Join(fakeProxyKeywords, "|") + "|" + domainLikeNamePattern.String()
-	makeTestGroup := func(name string, nodes []string, filter string) map[string]any {
-		group := map[string]any{
-			"name": name, "type": "url-test", "url": testURL, "interval": 300,
-			"tolerance": 0, "lazy": false, "hidden": true,
-			// 与 Windows 相同的检测口径：单节点 3 秒，只接受 HTTP 204。
-			// timeout 是单节点测速超时（毫秒），expected-status 决定
-			// extra 历史里该节点是否记为 alive。
-			"timeout":         connection.TestTimeoutMillis,
-			"expected-status": connection.ExpectedStatusText,
-		}
-		if len(nodes) > 0 {
-			group["proxies"] = nodes
-		}
-		if len(providers) > 0 {
-			group["use"] = providers
-			group["exclude-filter"] = filterOut
-			if filter != "" {
-				group["filter"] = filter
-			}
-		}
-		return group
+	member := reserveName(preferred + connection.RegionSeparator + region)
+	// Start closed. Only a successful ChatGPT probe may select a node.
+	regional := map[string]any{
+		"name":    member,
+		"type":    "select",
+		"hidden":  true,
+		"proxies": append([]string{"REJECT"}, nodes...),
 	}
-	var testGroups []map[string]any
-	var ordered []string
-	for _, region := range regions {
-		nodes := candidates[region]
-		if len(nodes) == 0 && len(providers) == 0 {
-			continue
-		}
-		name := reserveName(preferred + connection.RegionSeparator + region)
-		ordered = append(ordered, name)
-		filter := `·\s*` + regexp.QuoteMeta(region) + `\s*\|`
-		testGroups = append(testGroups, makeTestGroup(name, nodes, filter))
+	if len(providers) > 0 {
+		regional["use"] = providers
+		regional["filter"] = `·\s*` + regexp.QuoteMeta(region) + `\s*\|`
+		regional["exclude-filter"] = strings.Join(fakeProxyKeywords, "|") + "|" + domainLikeNamePattern.String()
 	}
-
-	fastest := reserveName(preferred + connection.RegionSeparator + connection.AutoSelectLabel)
-	testGroups = append(testGroups, makeTestGroup(fastest, allNodes, ""))
-	ordered = append(ordered, fastest)
 	group := map[string]any{
 		"name":                 preferred,
 		"type":                 "select",
-		"url":                  testURL,
-		"proxies":              ordered,
+		"hidden":               true,
+		"proxies":              []string{member},
 		regionPriorityGroupKey: true,
 	}
-	added := append([]map[string]any{group}, testGroups...)
+	added := []map[string]any{group, regional}
 	if replaceDefault {
 		cfg.ProxyGroup = append(added, cfg.ProxyGroup...)
 		match := "MATCH," + preferred

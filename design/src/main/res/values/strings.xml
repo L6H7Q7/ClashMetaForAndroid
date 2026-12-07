@@ -388,7 +388,10 @@
     <!-- Region preference：勾选地区后由内核在加载配置时生成「🌏 地区优选」组 -->
     <string name="region_preference">Region Preference</string>
     <string name="region_category">Preferred Regions</string>
-    <string name="region_preference_tips">Regions are tried in the order you turn them on. The fastest available node in the first usable region handles the default route. Turn a region off and back on to move it to the end.</string>
+    <string name="region_preference_tips">Choose one region. Only its nodes are tested for ChatGPT. If every node fails, Clash sends a notification and keeps the current selection.</string>
+    <string name="region_disable_confirm">Turn off region preference?</string>
+    <string name="region_disable_message">Turn off the preferred region and switch to %1$s?</string>
+    <string name="region_disable_and_switch">Turn off and switch</string>
     <string name="region_hong_kong">Hong Kong</string>
     <string name="region_taiwan">Taiwan</string>
     <string name="region_japan">Japan</string>
