@@ -11,6 +11,8 @@ import com.github.kr328.clash.service.store.ServiceStore
 import com.github.kr328.clash.service.util.importedDir
 import com.github.kr328.clash.service.util.sendProfileLoaded
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
@@ -30,7 +32,50 @@ class ConfigurationModule(
     private val firstProfile = CompletableDeferred<Unit>()
     val onFirstProfileReady get() = firstProfile.onAwait
 
+    suspend fun verifyTransport(close: CloseModule, onClose: (CloseModule.RequestClose) -> Unit): Boolean =
+        coroutineScope {
+            val verification = async {
+                selectionLock.withLock {
+                    val selected = checkNotNull(StatusProvider.verifiedConnection)
+                    if (selected.ranked.isEmpty()) {
+                        val result = withContext(Dispatchers.IO) { Clash.verifyConnection(expected = selected.node) }
+                        check(result.ok) { result.reason }
+                        return@withLock
+                    }
+                    var active = selected.node
+                    var reason = ""
+                    var group = selected.group
+                    val winner = verifiedRank(selected.ranked.size) { index ->
+                        val node = selected.ranked[index]
+                        val result = withContext(Dispatchers.IO) {
+                            Clash.verifyConnection(expected = active, rankedNode = node.name)
+                        }
+                        // A selection error invalidates this ranking; a failed GET advances it.
+                        check(result.node == node.name) { result.reason }
+                        active = node.name
+                        reason = result.reason
+                        group = result.group
+                        Log.i("ChatGPT rank ${index + 1}: ${node.name}, ok=${result.ok} $reason")
+                        result.ok
+                    }
+                    check(winner >= 0) { "偏好地区的候选节点均未通过 ChatGPT 复测：$reason" }
+                    val node = selected.ranked[winner]
+                    StatusProvider.verifiedConnection = selected.copy(group = group, node = node.name, delay = node.delay)
+                }
+            }
+            try {
+                select {
+                    close.onEvent { onClose(it); false }
+                    verification.onAwait { true }
+                }
+            } finally {
+                verification.cancel()
+            }
+        }
+
     override suspend fun run() {
+        // Keep the same rules during profile reloads until the next connection.
+        val directDomains = store.directDomains.sorted()
         val broadcasts = receiveBroadcast {
             addAction(Intents.ACTION_PROFILE_CHANGED)
             addAction(Intents.ACTION_OVERRIDE_CHANGED)
@@ -74,8 +119,9 @@ class ConfigurationModule(
                         StatusProvider.loadedProfile == active.uuid &&
                             storedRegion != null && session.regionFilter == storedRegion
                     }
-                    if (session.regionFilter != storedRegion) {
+                    if (session.regionFilter != storedRegion || session.directDomains != directDomains) {
                         session.regionFilter = storedRegion
+                        session.directDomains = directDomains
                         Clash.patchOverride(Clash.OverrideSlot.Session, session)
                     }
 

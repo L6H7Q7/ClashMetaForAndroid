@@ -173,6 +173,11 @@
             android:exported="false"
             android:label="@string/region_preference" />
         <activity
+            android:name=".DirectRulesActivity"
+            android:configChanges="uiMode"
+            android:exported="false"
+            android:label="@string/direct_rules" />
+        <activity
             android:name=".MetaFeatureSettingsActivity"
             android:configChanges="uiMode"
             android:exported="false"

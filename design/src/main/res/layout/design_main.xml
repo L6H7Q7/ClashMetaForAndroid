@@ -33,6 +33,9 @@
             name="regionSelection"
             type="String" />
         <variable
+            name="directRuleCount"
+            type="String" />
+        <variable
             name="colorClashStarted"
             type="int" />
         <variable
@@ -147,6 +150,15 @@
                     app:icon="@drawable/ic_baseline_public"
                     app:subtext="@{regionSelection != null ? regionSelection : @string/not_selected}"
                     app:text="@string/region_preference" />
+
+                <com.github.kr328.clash.design.view.LargeActionLabel
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginVertical="@dimen/main_label_margin_vertical"
+                    android:onClick="@{() -> self.request(Request.OpenDirectRules)}"
+                    app:icon="@drawable/ic_baseline_public"
+                    app:text="@string/direct_rules"
+                    app:subtext="@{directRuleCount}" />
 
                 <com.github.kr328.clash.design.view.LargeActionLabel
                     android:layout_width="match_parent"

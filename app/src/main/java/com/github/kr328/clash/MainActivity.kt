@@ -89,6 +89,8 @@ class MainActivity : BaseActivity<MainDesign>() {
                             startActivity(ProxyActivity::class.intent)
                         MainDesign.Request.OpenRegionPreferences ->
                             startActivity(RegionSettingsActivity::class.intent)
+                        MainDesign.Request.OpenDirectRules ->
+                            startActivity(DirectRulesActivity::class.intent)
                         MainDesign.Request.OpenProfiles ->
                             startActivity(ProfilesActivity::class.intent)
                         MainDesign.Request.OpenProviders ->
@@ -165,7 +167,11 @@ class MainActivity : BaseActivity<MainDesign>() {
         }
         setClashRunning(running, connecting = running && !profileReady)
         setStartupUpdating(!running && uiStore.autoStart && startupUpdate?.isActive == true)
-        setRegionPreference(withContext(Dispatchers.IO) { serviceStore.regionFilter })
+        val (regionFilter, directRuleCount) = withContext(Dispatchers.IO) {
+            serviceStore.regionFilter to serviceStore.directDomains.size
+        }
+        setRegionPreference(regionFilter)
+        setDirectRuleCount(directRuleCount)
 
         val state = withClash {
             queryTunnelState()

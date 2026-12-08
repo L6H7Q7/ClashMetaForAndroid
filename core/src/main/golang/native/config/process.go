@@ -30,6 +30,7 @@ var processors = []processor{
 	patchListeners,
 	patchProviders,
 	patchRegionFilter, // must before validConfig: keep validation seeing the final proxy-groups
+	patchDirectDomains,
 	validConfig,
 }
 
@@ -460,6 +461,17 @@ func patchRegionFilter(cfg *config.RawConfig, _ string) error {
 
 	applyRegionPreference(cfg, regions)
 
+	return nil
+}
+
+func patchDirectDomains(cfg *config.RawConfig, _ string) error {
+	var session struct {
+		DirectDomains []string `json:"direct-domains"`
+	}
+	if err := json.Unmarshal([]byte(ReadOverride(OverrideSlotSession)), &session); err != nil {
+		return err
+	}
+	cfg.Rule = prependDirectDomains(cfg.Rule, session.DirectDomains)
 	return nil
 }
 

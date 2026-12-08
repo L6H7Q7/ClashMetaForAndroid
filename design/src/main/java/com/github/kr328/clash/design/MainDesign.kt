@@ -22,6 +22,7 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
         ToggleStatus,
         OpenProxy,
         OpenRegionPreferences,
+        OpenDirectRules,
         OpenProfiles,
         OpenProviders,
         OpenLogs,
@@ -44,6 +45,12 @@ class MainDesign(context: Context) : Design<MainDesign.Request>(context) {
                 .firstOrNull()
                 ?.let { context.getString(it.titleRes) }
                 ?: context.getString(R.string.not_selected)
+        }
+    }
+
+    suspend fun setDirectRuleCount(count: Int) {
+        withContext(Dispatchers.Main) {
+            binding.directRuleCount = context.resources.getQuantityString(R.plurals.direct_rule_count, count, count)
         }
     }
 

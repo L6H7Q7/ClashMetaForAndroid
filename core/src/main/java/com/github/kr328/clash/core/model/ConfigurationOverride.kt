@@ -86,6 +86,8 @@ data class ConfigurationOverride(
     // 该字段走 session override，不写进配置文件。
     @SerialName("region-filter")
     var regionFilter: String? = null,
+    @SerialName("direct-domains")
+    var directDomains: List<String>? = null,
 ) : Parcelable {
     @Serializable
     data class Dns(

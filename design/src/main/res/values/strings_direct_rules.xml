@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="direct_rules">Direct rules</string>
+    <string name="direct_rules_tips">In Rule mode these domains and their subdomains bypass the proxy. Changes take effect the next time you connect.</string>
+    <string name="direct_rule_add">Add domain</string>
+    <string name="direct_rule_delete">Remove direct rule?</string>
+    <string name="direct_rule_invalid">Enter a domain name that is not already listed.</string>
+    <string name="direct_rules_saved">Saved. Changes take effect the next time you connect.</string>
+    <plurals name="direct_rule_count">
+        <item quantity="one">%d rule</item>
+        <item quantity="other">%d rules</item>
+    </plurals>
+</resources>

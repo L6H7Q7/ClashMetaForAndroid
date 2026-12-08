@@ -435,3 +435,29 @@ func newRegionLayout(t *testing.T, japan, us, all []C.Proxy, groupURL string) (C
 	}
 	return adapter.NewProxy(fallback), japanGroup, usGroup
 }
+
+func TestStartupRankingAndSwitchStayInsidePreferredRegion(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer server.Close()
+	fast := newDelayedNode("JP-fast", 10*time.Millisecond)
+	slow := newDelayedNode("JP-slow", 120*time.Millisecond)
+	outside := newTestNode("US")
+	root, _, _ := newRegionLayout(t, []C.Proxy{slow, fast}, []C.Proxy{outside}, []C.Proxy{outside}, server.URL)
+	req := Request{Mode: "rule", Rules: []C.Rule{testRule{target: root.Name()}}, Proxies: map[string]C.Proxy{root.Name(): root}, Preferences: []string{"日本"}, TestURL: server.URL}
+	result := Verify(req)
+	if !result.OK || len(result.Ranked) != 2 || result.Ranked[0].Name != fast.Name() || result.Ranked[1].Name != slow.Name() {
+		t.Fatalf("invalid ranked result: %+v", result)
+	}
+	if _, err := SelectRanked(req, fast.Name(), slow.Name()); err != nil || ActiveNode(req) != slow.Name() {
+		t.Fatalf("fallback not applied: %v", err)
+	}
+	if _, err := SelectRanked(req, slow.Name(), outside.Name()); err == nil || ActiveNode(req) != slow.Name() {
+		t.Fatal("allowed out-of-region switch")
+	}
+	if _, err := SelectRanked(req, fast.Name(), fast.Name()); err == nil {
+		t.Fatal("ignored changed route")
+	}
+	if _, err := SelectRanked(req, slow.Name(), fast.Name()); err != nil || ActiveNode(req) != fast.Name() {
+		t.Fatalf("could not return to fastest: %v", err)
+	}
+}

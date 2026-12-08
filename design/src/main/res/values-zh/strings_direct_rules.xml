@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="direct_rules">直连规则</string>
+    <string name="direct_rules_tips">在规则模式下，这些域名和它们的子域名直接连接。修改将在下次连接时生效。</string>
+    <string name="direct_rule_add">添加域名</string>
+    <string name="direct_rule_delete">删除这条直连规则？</string>
+    <string name="direct_rule_invalid">请输入尚未添加的域名。</string>
+    <string name="direct_rules_saved">已保存，下次连接生效。</string>
+    <plurals name="direct_rule_count">
+        <item quantity="other">%d 条</item>
+    </plurals>
+</resources>

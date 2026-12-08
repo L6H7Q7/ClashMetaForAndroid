@@ -152,8 +152,9 @@ object Clash {
         manualGroup: String = "",
         manualNode: String = "",
         previousNode: String = "",
+        rankedNode: String = "",
     ): ConnectionVerification {
-        val json = Bridge.nativeVerifyConnection(expected, manualGroup, manualNode, previousNode)
+        val json = Bridge.nativeVerifyConnection(expected, manualGroup, manualNode, previousNode, rankedNode)
             ?: return ConnectionVerification(reason = "连接验证没有返回结果")
 
         return try {

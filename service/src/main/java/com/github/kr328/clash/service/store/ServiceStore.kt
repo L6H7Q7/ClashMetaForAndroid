@@ -73,4 +73,9 @@ class ServiceStore(context: Context) {
         key = "region_filter",
         defaultValue = ""
     )
+
+    var directDomains by store.stringSet(
+        key = "direct_domains",
+        defaultValue = setOf("bing.com", "nvidia.cn")
+    )
 }

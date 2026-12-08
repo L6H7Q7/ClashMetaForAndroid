@@ -216,14 +216,15 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeHealthCheckAll(JNIEnv *env,
 
 JNIEXPORT jstring JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativeVerifyConnection(
-        JNIEnv *env, jobject thiz, jstring expected, jstring group, jstring node, jstring previous) {
+        JNIEnv *env, jobject thiz, jstring expected, jstring group, jstring node, jstring previous, jstring ranked) {
     TRACE_METHOD();
 
     scoped_string expected_name = get_string(expected);
     scoped_string group_name = get_string(group);
     scoped_string node_name = get_string(node);
     scoped_string previous_name = get_string(previous);
-    scoped_string response = verifyConnection(expected_name, group_name, node_name, previous_name);
+    scoped_string ranked_name = get_string(ranked);
+    scoped_string response = verifyConnection(expected_name, group_name, node_name, previous_name, ranked_name);
 
     if (response == NULL)
         return NULL;

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -66,16 +67,22 @@ type Request struct {
 }
 
 // Result 会以 JSON 形式返回给 Kotlin；字段名与 Bridge/ConnectionVerification 对应。
+type RankedNode struct {
+	Name  string `json:"name"`
+	Delay uint16 `json:"delay"`
+}
+
 type Result struct {
-	OK      bool   `json:"ok"`
-	Mode    string `json:"mode"`
-	Group   string `json:"group"`
-	Node    string `json:"node"`
-	Delay   int    `json:"delay"`
-	TestURL string `json:"testUrl"`
-	Reason  string `json:"reason"`
-	Checked int    `json:"checked"`
-	Passed  int    `json:"passed"`
+	Ranked  []RankedNode `json:"ranked,omitempty"`
+	OK      bool         `json:"ok"`
+	Mode    string       `json:"mode"`
+	Group   string       `json:"group"`
+	Node    string       `json:"node"`
+	Delay   int          `json:"delay"`
+	TestURL string       `json:"testUrl"`
+	Reason  string       `json:"reason"`
+	Checked int          `json:"checked"`
+	Passed  int          `json:"passed"`
 }
 
 type candidate struct {
@@ -150,6 +157,7 @@ func Verify(req Request) Result {
 			nodes = manual
 		}
 		selected = verifyFastest(ctx, root, nodes, testURL, timeout, concurrency, &result)
+		result.Ranked = nil
 	}
 	if !selected {
 		return result
@@ -216,23 +224,10 @@ func isRegionGroup(proxy C.Proxy) bool {
 
 func verifyRegion(ctx context.Context, root, regionRoot C.Proxy, region, previous, testURL string,
 	timeout time.Duration, concurrency int, result *Result) bool {
-	group, ok := regionRoot.Adapter().(outboundgroup.ProxyGroup)
-	if !ok {
-		result.Reason = "地区优选组类型异常"
+	nodes, err := regionCandidates(root, regionRoot, region)
+	if err != nil {
+		result.Reason = err.Error()
 		return false
-	}
-	member := findRegionMember(group, region)
-	if member == nil {
-		result.Reason = fmt.Sprintf("偏好地区 %s 没有可测速的节点", region)
-		return false
-	}
-	prefix := []string{member.Name()}
-	if regionRoot.Name() != root.Name() {
-		prefix = []string{regionRoot.Name(), member.Name()}
-	}
-	nodes := collectCandidates(member)
-	for i := range nodes {
-		nodes[i].path = append(append([]string(nil), prefix...), nodes[i].path...)
 	}
 	// A profile refresh rebuilds the selectors. Preserve the previous node
 	// if it is still present in the same preferred region.
@@ -249,6 +244,53 @@ func verifyRegion(ctx context.Context, root, regionRoot C.Proxy, region, previou
 	return false
 }
 
+func regionCandidates(root, regionRoot C.Proxy, region string) ([]candidate, error) {
+	group, ok := regionRoot.Adapter().(outboundgroup.ProxyGroup)
+	if !ok {
+		return nil, fmt.Errorf("地区优选组类型异常")
+	}
+	member := findRegionMember(group, region)
+	if member == nil {
+		return nil, fmt.Errorf("偏好地区 %s 没有可测速的节点", region)
+	}
+	prefix := []string{member.Name()}
+	if regionRoot.Name() != root.Name() {
+		prefix = []string{regionRoot.Name(), member.Name()}
+	}
+	nodes := collectCandidates(member)
+	for i := range nodes {
+		nodes[i].path = append(append([]string(nil), prefix...), nodes[i].path...)
+	}
+	return nodes, nil
+}
+
+// Select a leaf from the current preferred region only, under the service selection lock.
+func SelectRanked(req Request, expected, name string) (string, error) {
+	root := defaultGroup(req)
+	if root == nil || len(req.Preferences) == 0 || ActiveNode(req) != expected {
+		return "", fmt.Errorf("当前节点或地区偏好已变化")
+	}
+	regionRoot, ok := findRegionRoot(root, req.Preferences)
+	if !ok {
+		return "", fmt.Errorf("没有找到当前地区优选组")
+	}
+	nodes, err := regionCandidates(root, regionRoot, req.Preferences[0])
+	if err != nil {
+		return "", err
+	}
+	for _, item := range nodes {
+		if item.node.Name() == name {
+			if name != expected {
+				if err := applyPath(root, item.path); err != nil {
+					return "", err
+				}
+			}
+			return groupNameForPath(root, item.path), nil
+		}
+	}
+	return "", fmt.Errorf("节点 %s 已不在偏好地区", name)
+}
+
 func verifyFastest(
 	ctx context.Context,
 	root C.Proxy,
@@ -262,12 +304,16 @@ func verifyFastest(
 		result.Reason = "默认组没有可测试的节点"
 		return false
 	}
-	best, delay, checked, passed := measureAll(ctx, nodes, testURL, timeout, concurrency)
+	ranked, checked := measureAll(ctx, nodes, testURL, timeout, concurrency)
 	result.Checked = checked
-	result.Passed = passed
-	if best == nil {
+	result.Passed = len(ranked)
+	if len(ranked) == 0 {
 		result.Reason = fmt.Sprintf("%d 个候选节点均未在 %s 内返回 HTTP 200", checked, timeout)
 		return false
+	}
+	best, delay := ranked[0].node, ranked[0].delay
+	for _, item := range ranked {
+		result.Ranked = append(result.Ranked, RankedNode{Name: item.node.node.Name(), Delay: item.delay})
 	}
 	if err := applyPath(root, best.path); err != nil {
 		result.Reason = fmt.Sprintf("无法固定已验证节点：%s", err.Error())
@@ -302,7 +348,7 @@ func collectCandidates(root C.Proxy) []candidate {
 		group, ok := node.Adapter().(outboundgroup.ProxyGroup)
 		if !ok {
 			if isTestableNode(node) {
-				result = append(result, candidate{node: node, path: path})
+				result = append(result, candidate{node: node, path: append([]string(nil), path...)})
 			}
 			return
 		}
@@ -330,26 +376,31 @@ func isTestableNode(proxy C.Proxy) bool {
 
 // measureAll 并发测试候选节点。返回最快且通过检测的节点、实测延迟、
 // 实际测试数量与通过数量。
+type measuredCandidate struct {
+	node  candidate
+	delay uint16
+}
+
 func measureAll(
 	ctx context.Context,
 	nodes []candidate,
 	testURL string,
 	timeout time.Duration,
 	concurrency int,
-) (*candidate, uint16, int, int) {
-	type outcome struct {
-		node  *candidate
-		delay uint16
-	}
-
+) ([]measuredCandidate, int) {
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var best *outcome
-	checked, passed := 0, 0
+	var ranked []measuredCandidate
+	checked := 0
+	seen := make(map[string]bool)
 
 	for index := range nodes {
 		item := nodes[index]
+		if seen[item.node.Name()] {
+			continue
+		}
+		seen[item.node.Name()] = true
 		wg.Add(1)
 		go func(item candidate) {
 			defer wg.Done()
@@ -368,19 +419,18 @@ func measureAll(
 			if !ok {
 				return
 			}
-			passed++
-			if best == nil || delay < best.delay {
-				candidateCopy := item
-				best = &outcome{node: &candidateCopy, delay: delay}
-			}
+			ranked = append(ranked, measuredCandidate{item, delay})
 		}(item)
 	}
 	wg.Wait()
 
-	if best == nil {
-		return nil, 0, checked, passed
-	}
-	return best.node, best.delay, checked, passed
+	sort.Slice(ranked, func(i, j int) bool {
+		if ranked[i].delay == ranked[j].delay {
+			return ranked[i].node.node.Name() < ranked[j].node.node.Name()
+		}
+		return ranked[i].delay < ranked[j].delay
+	})
+	return ranked, checked
 }
 
 // measure 对单个节点执行一次 ChatGPT 检测。

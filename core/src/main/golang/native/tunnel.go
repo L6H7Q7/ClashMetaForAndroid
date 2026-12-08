@@ -14,7 +14,7 @@ import (
 )
 
 //export verifyConnection
-func verifyConnection(expectedNode, manualGroup, manualNode, previousNode C.c_string) (response *C.char) {
+func verifyConnection(expectedNode, manualGroup, manualNode, previousNode, rankedNode C.c_string) (response *C.char) {
 	defer func() {
 		if r := recover(); r != nil {
 			response = marshalJson(connection.Result{
@@ -34,7 +34,14 @@ func verifyConnection(expectedNode, manualGroup, manualNode, previousNode C.c_st
 	}
 	if expected := C.GoString(expectedNode); expected != "" {
 		result := connection.Result{Node: expected, OK: true}
-		if err := connection.Recheck(request, expected); err != nil {
+		if target := C.GoString(rankedNode); target != "" {
+			group, err := connection.SelectRanked(request, expected, target)
+			if err != nil {
+				return marshalJson(connection.Result{Reason: err.Error()})
+			}
+			result.Node, result.Group = target, group
+		}
+		if err := connection.Recheck(request, result.Node); err != nil {
 			result.OK = false
 			result.Reason = err.Error()
 		}

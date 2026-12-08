@@ -4,13 +4,11 @@ import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
 import com.github.kr328.clash.common.log.Log
-import com.github.kr328.clash.core.Clash
 import com.github.kr328.clash.service.clash.clashRuntime
 import com.github.kr328.clash.service.clash.module.*
 import com.github.kr328.clash.service.util.cancelAndJoinBlocking
 import com.github.kr328.clash.service.util.sendClashStarted
 import com.github.kr328.clash.service.util.sendClashStopped
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.selects.select
@@ -44,9 +42,7 @@ class ClashService : BaseService() {
                 }
             }
             if (!ready) return@clashRuntime
-            val verified = checkNotNull(StatusProvider.verifiedConnection)
-            val recheck = withContext(Dispatchers.IO) { Clash.verifyConnection(expected = verified.node) }
-            check(recheck.ok) { recheck.reason }
+            if (!config.verifyTransport(close) {  }) return@clashRuntime
             connectionNotifications.transportReady()
             while (isActive) {
                 val quit = select<Boolean> {
