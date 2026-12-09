@@ -15,9 +15,8 @@ import com.github.kr328.clash.common.constants.Components
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.util.ticker
 import com.github.kr328.clash.core.Clash
-import com.github.kr328.clash.core.model.ProxySort
 import com.github.kr328.clash.core.util.formatSubscriptionBytes
-import com.github.kr328.clash.core.util.resolveActiveProxyNode
+import com.github.kr328.clash.core.util.isProxyNodeLabel
 import com.github.kr328.clash.service.R
 import com.github.kr328.clash.service.StatusProvider
 import com.github.kr328.clash.service.store.ServiceStore
@@ -52,11 +51,12 @@ class StaticNotificationModule(service: Service) : Module<Unit>(service) {
     private fun update() {
         val status = StatusProvider.subscriptionStatus ?: return
         val node = if (StatusProvider.loadedProfile != null) {
-            runCatching {
-                resolveActiveProxyNode(Clash.queryGroupNames(false)) { name ->
-                    Clash.queryGroup(name, ProxySort.Default)
-                }
-            }.getOrNull()
+            // 必须读内核侧的 activeNode：它沿 MATCH 规则解析，会穿过 hidden 的
+            // 「🌏 地区优选」组；界面侧组列表会跳过 hidden 组，解到的往往是
+            // 「自动选择」的节点，与真实出口不符。
+            runCatching { Clash.queryTunnelState().activeNode }
+                .getOrNull()
+                ?.takeIf { it.isProxyNodeLabel() }
         } else {
             null
         }
