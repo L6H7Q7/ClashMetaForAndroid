@@ -168,6 +168,22 @@ Java_com_github_kr328_clash_core_bridge_Bridge_nativeQueryGroupNames(JNIEnv *env
 }
 
 JNIEXPORT jstring JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeOpenPicker(JNIEnv *env, jobject thiz,
+                                                               jstring path, jstring session) {
+    scoped_string _path = get_string(path);
+    scoped_string _session = get_string(session);
+    scoped_string response = openPicker(_path, _session);
+    return response == NULL ? NULL : new_string(response);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_github_kr328_clash_core_bridge_Bridge_nativeProbePicker(JNIEnv *env, jobject thiz,
+                                                                jstring session, jint index) {
+    scoped_string _session = get_string(session);
+    return probePicker(_session, index);
+}
+
+JNIEXPORT jstring JNICALL
 Java_com_github_kr328_clash_core_bridge_Bridge_nativePreviewProxyGroups(JNIEnv *env, jobject thiz,
                                                                        jstring path,
                                                                        jboolean exclude) {

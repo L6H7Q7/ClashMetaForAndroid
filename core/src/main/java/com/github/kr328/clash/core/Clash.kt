@@ -128,6 +128,13 @@ object Clash {
     @Serializable
     private data class PreviewGroup(val name: String, val group: ProxyGroup)
 
+    fun openPicker(path: File, session: String): List<String> {
+        val json = checkNotNull(Bridge.nativeOpenPicker(path.absolutePath, session))
+        return Json.decodeFromString(ListSerializer(String.serializer()), json)
+    }
+
+    fun probePicker(session: String, index: Int) = Bridge.nativeProbePicker(session, index)
+
     fun previewProxyGroups(path: File, excludeNotSelectable: Boolean): Map<String, ProxyGroup> {
         val json = Bridge.nativePreviewProxyGroups(path.absolutePath, excludeNotSelectable)
             ?: return emptyMap()

@@ -21,6 +21,8 @@ class UiStore(context: Context) {
         defaultValue = true
     )
 
+    var regionOrder by store.string("region_order", "")
+
     var autoStart: Boolean by store.boolean(
         key = "auto_start",
         defaultValue = true

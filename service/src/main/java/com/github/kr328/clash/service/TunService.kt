@@ -29,10 +29,11 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
     private var periodicPause = false
     private val connectionNotifications = ConnectionNotifications(this)
 
+    private val startup = StartupSelection()
     private val runtime = clashRuntime {
         val close = install(CloseModule(self))
         val tun = install(TunModule(self))
-        val config = install(ConfigurationModule(self, connectionNotifications::profileReady))
+        val config = install(ConfigurationModule(self, connectionNotifications::profileReady, startup.initial))
         val network = install(NetworkObserveModule(self))
 
         install(StaticNotificationModule(self))
@@ -63,6 +64,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
             tun.open()
             if (!config.verifyTransport(close) { periodicPause = it.periodicPause }) return@clashRuntime
             connectionNotifications.transportReady()
+            startup.finish(true)
 
             while (isActive) {
                 val quit = select<Boolean> {
@@ -116,6 +118,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startup.started(intent)
         connectionNotifications.started(intent?.getBooleanExtra(Intents.EXTRA_PERIODIC_RECONNECT, false) == true)
         sendClashStarted()
 
@@ -129,6 +132,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(Dispatchers.De
         StatusProvider.serviceRunning = false
 
         sendClashStopped(reason)
+        startup.finish(false)
         connectionNotifications.stopped(reason, periodicPause)
 
         cancelAndJoinBlocking()

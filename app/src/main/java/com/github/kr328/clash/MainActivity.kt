@@ -81,7 +81,7 @@ class MainActivity : BaseActivity<MainDesign>() {
                                 manualStart = launch {
                                     startupUpdate?.await()
                                     if (activityStarted && !clashRunning)
-                                        design.startClash(withProfile { queryActive() })
+                                        design.startClash(withProfile { queryActive() }, manual = true)
                                 }
                             }
                         }
@@ -213,7 +213,7 @@ class MainActivity : BaseActivity<MainDesign>() {
         }
     }
 
-    private suspend fun MainDesign.startClash(active: Profile?) {
+    private suspend fun MainDesign.startClash(active: Profile?, manual: Boolean = false) {
         if (active == null || !active.imported) {
             showToast(DesignR.string.no_profile_selected, ToastDuration.Long) {
                 setAction(DesignR.string.profiles) {
@@ -224,8 +224,25 @@ class MainActivity : BaseActivity<MainDesign>() {
             return
         }
 
+        if (manual && serviceStore.regionFilter.isBlank()) {
+            val profile = active.uuid.toString()
+            showStartupPicker(profile, uiStore.regionOrder) { node ->
+                if (clashRunning || !activityStarted || serviceStore.regionFilter.isNotBlank() ||
+                    withProfile { queryActive()?.uuid } != active.uuid) return@showStartupPicker false
+                if (node == null) return@showStartupPicker requestService(null)
+
+                val ready = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                val extras = startupExtras(profile, node, ready)
+                requestService(extras) && kotlinx.coroutines.withTimeoutOrNull(90000L) { ready.await() } == true
+            }
+        } else {
+            requestService(null)
+        }
+    }
+
+    private suspend fun requestService(extras: Bundle?): Boolean {
         try {
-            val vpnRequest = startClashService()
+            val vpnRequest = startClashService(extras)
             if (vpnRequest != null) {
                 val result = startActivityForResult(
                     ActivityResultContracts.StartActivityForResult(),
@@ -233,20 +250,23 @@ class MainActivity : BaseActivity<MainDesign>() {
                 )
 
                 if (result.resultCode == RESULT_OK) {
-                    startClashService()
+                    return startClashService(extras) == null
                 } else {
                     ConnectionNotifications.reportFailure(
                         this@MainActivity,
                         getString(com.github.kr328.clash.service.R.string.notification_vpn_permission_denied),
                     )
+                    return false
                 }
             }
+            return true
         } catch (e: IllegalStateException) {
             ConnectionNotifications.reportFailure(
                 this@MainActivity,
                 e.message ?: getString(DesignR.string.unable_to_start_vpn),
             )
             design?.showToast(DesignR.string.unable_to_start_vpn, ToastDuration.Long)
+            return false
         }
     }
 

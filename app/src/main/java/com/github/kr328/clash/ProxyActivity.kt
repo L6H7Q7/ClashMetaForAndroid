@@ -2,6 +2,8 @@ package com.github.kr328.clash
 
 import com.github.kr328.clash.common.util.intent
 import com.github.kr328.clash.core.Clash
+import com.github.kr328.clash.core.model.ProxySort
+import com.github.kr328.clash.design.RegionSettingsDesign.Region
 import com.github.kr328.clash.design.R
 import com.github.kr328.clash.design.ProxyDesign
 import com.github.kr328.clash.design.model.ProxyState
@@ -21,6 +23,7 @@ import kotlinx.coroutines.sync.withPermit
 class ProxyActivity : BaseActivity<ProxyDesign>() {
     override suspend fun main() {
         val serviceStore = ServiceStore(this)
+        val regionOrder = Region.ordered(uiStore.regionOrder)
         val profile = withProfile { queryActive()?.uuid?.toString() }
         val mode = withClash { queryOverride(Clash.OverrideSlot.Session).mode }
         val live = profile != null && withClash { isProxyProfileLoaded(profile) }
@@ -95,9 +98,19 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
 
                                 state.now = group.now
 
+                                val proxies = if (uiStore.proxySort == ProxySort.Default) {
+                                    // Keep group and built-in controls in place. Only order selectable leaves.
+                                    val leaves = group.proxies.filter { !it.isGroup && it.name !in builtins }
+                                        .map { Region.sortKey(regionOrder, Region.fromNode(it.name), it.delay) to it }
+                                        .sortedBy { it.first }
+                                        .map { it.second }
+                                        .iterator()
+                                    group.proxies.map { if (it.isGroup || it.name in builtins) it else leaves.next() }
+                                } else group.proxies
+
                                 design.updateGroup(
                                     it.index,
-                                    group.proxies,
+                                    proxies,
                                     group.type == "Selector",
                                     state,
                                     unorderedStates
@@ -162,6 +175,8 @@ class ProxyActivity : BaseActivity<ProxyDesign>() {
                 .show()
             continuation.invokeOnCancellation { runOnUiThread { dialog.dismiss() } }
         }
+
+    private val builtins = setOf("DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "DNS")
 
     private fun reopen() {
         startActivity(ProxyActivity::class.intent)

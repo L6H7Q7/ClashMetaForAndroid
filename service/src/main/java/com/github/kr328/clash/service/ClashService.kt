@@ -21,9 +21,10 @@ class ClashService : BaseService() {
     private var reason: String? = null
     private val connectionNotifications = ConnectionNotifications(this)
 
+    private val startup = StartupSelection()
     private val runtime = clashRuntime {
         val close = install(CloseModule(self))
-        val config = install(ConfigurationModule(self, connectionNotifications::profileReady))
+        val config = install(ConfigurationModule(self, connectionNotifications::profileReady, startup.initial))
         val network = install(NetworkObserveModule(self))
 
         install(StaticNotificationModule(self))
@@ -44,6 +45,7 @@ class ClashService : BaseService() {
             if (!ready) return@clashRuntime
             if (!config.verifyTransport(close) {  }) return@clashRuntime
             connectionNotifications.transportReady()
+            startup.finish(true)
             while (isActive) {
                 val quit = select<Boolean> {
                     close.onEvent {
@@ -87,6 +89,7 @@ class ClashService : BaseService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startup.started(intent)
         connectionNotifications.started(periodicReconnect = false)
         sendClashStarted()
 
@@ -101,6 +104,7 @@ class ClashService : BaseService() {
         StatusProvider.serviceRunning = false
 
         sendClashStopped(reason)
+        startup.finish(false)
         connectionNotifications.stopped(reason, periodicPause = false)
 
         cancelAndJoinBlocking()

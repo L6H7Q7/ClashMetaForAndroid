@@ -108,6 +108,10 @@ func Verify(req Request) Result {
 	result := Result{Mode: req.Mode, TestURL: testURL}
 
 	// 直连模式保留原有行为：不做节点检测，也不改任何选择。
+	if req.ManualNode != "" && req.ManualGroup == "" && (req.Mode == "direct" || len(req.Preferences) > 0) {
+		result.Reason = "代理模式或地区偏好已变化，请重新选择"
+		return result
+	}
 	if req.Mode == "direct" {
 		result.OK = true
 		result.Node = "DIRECT"
@@ -144,7 +148,15 @@ func Verify(req Request) Result {
 		nodes := collectCandidates(root)
 		if req.ManualNode != "" {
 			var manual []candidate
+			// Startup picks a leaf, even when it is nested under several groups.
+			// Existing group-based selections still target a member of that group.
 			for _, item := range nodes {
+				if req.ManualGroup == "" {
+					if item.node.Name() == req.ManualNode {
+						manual = append(manual, item)
+					}
+					continue
+				}
 				group := root.Name()
 				for _, member := range item.path {
 					if group == req.ManualGroup && member == req.ManualNode {
@@ -153,6 +165,10 @@ func Verify(req Request) Result {
 					}
 					group = member
 				}
+			}
+			if len(manual) == 0 {
+				result.Reason = "所选节点已不在当前配置中"
+				return result
 			}
 			nodes = manual
 		}

@@ -45,6 +45,18 @@ class ClashManager(private val context: Context) : IClashManager,
         return StatusProvider.serviceRunning && StatusProvider.loadedProfile?.toString() == profile
     }
 
+    override suspend fun openPicker(profile: String, session: String): List<String> =
+        withContext(Dispatchers.IO) {
+            val uuid = UUID.fromString(profile)
+            check(store.activeProfile == uuid && !StatusProvider.serviceRunning)
+            ProfileProcessor.withImportedFiles {
+                Clash.openPicker(context.importedDir.resolve(profile), session)
+            }
+        }
+
+    override suspend fun probePicker(session: String, index: Int): Int =
+        withContext(Dispatchers.IO) { Clash.probePicker(session, index) }
+
     override suspend fun previewProxyGroupNames(
         profile: String,
         excludeNotSelectable: Boolean

@@ -388,7 +388,7 @@
     <!-- Region preference：勾选地区后由内核在加载配置时生成「🌏 地区优选」组 -->
     <string name="region_preference">Region Preference</string>
     <string name="region_category">Preferred Regions</string>
-    <string name="region_preference_tips">Choose one region. Only its nodes are tested for ChatGPT. If every node fails, Clash sends a notification and keeps the current selection.</string>
+    <string name="region_preference_tips">Long-press and drag a region to reorder the node list. With all switches off, choose a node when connecting. Enable one region to test and connect only within it.</string>
     <string name="region_disable_confirm">Turn off region preference?</string>
     <string name="region_disable_message">Turn off the preferred region and switch to %1$s?</string>
     <string name="region_disable_and_switch">Turn off and switch</string>

@@ -1,6 +1,8 @@
 package com.github.kr328.clash.service.clash.module
 
 import android.app.Service
+import com.github.kr328.clash.service.StartupSelection
+import kotlinx.coroutines.Deferred
 import com.github.kr328.clash.common.constants.Intents
 import com.github.kr328.clash.common.log.Log
 import com.github.kr328.clash.core.Clash
@@ -24,6 +26,7 @@ import java.util.*
 class ConfigurationModule(
     service: Service,
     private val onProfileReady: (String) -> Unit,
+    private val initial: Deferred<StartupSelection.Pick?>,
 ) : Module<ConfigurationModule.LoadException>(service) {
     data class LoadException(val message: String)
 
@@ -82,6 +85,7 @@ class ConfigurationModule(
         }
 
         var loaded: UUID? = null
+        var pick = initial.await()
 
         reload.trySend(Unit)
 
@@ -114,6 +118,11 @@ class ConfigurationModule(
 
                 selectionLock.withLock {
                     val storedRegion = store.regionFilter.trim().takeIf { it.isNotEmpty() }
+                    val requested = pick
+                    pick = null
+                    check(requested == null || (requested.profile == current.toString() && storedRegion == null)) {
+                        "配置或地区偏好已变化，请重新选择"
+                    }
                     val session = Clash.queryOverride(Clash.OverrideSlot.Session)
                     val previous = StatusProvider.verifiedConnection?.takeIf {
                         StatusProvider.loadedProfile == active.uuid &&
@@ -140,10 +149,14 @@ class ConfigurationModule(
 
                     // 验证必须放在「恢复保存的选择」之后：
                     // 否则上一次保存的选择会把刚验证过的节点又切走，
-                    // 通知就会撒谎。Go 侧会把通过 ChatGPT 检测的最快节点
-                    // 固定下来，并在返回前复核实际出站。
+                    // 手选时仅验证指定节点，自动连接则沿用原有优选策略。
                     val verification = withContext(Dispatchers.IO) {
-                        Clash.verifyConnection(previousNode = previous?.node.orEmpty())
+                        Clash.verifyConnection(
+                            manualNode = requested?.node.orEmpty(),
+                            previousNode = previous?.node.orEmpty()
+                        )
+                    }.also {
+                        check(requested == null || !it.ok || it.node == requested.node) { "实际出口与所选节点不符" }
                     }
                     if (!verification.ok) {
                         val reason = verification.reason.ifBlank { "ChatGPT 检测未通过" }

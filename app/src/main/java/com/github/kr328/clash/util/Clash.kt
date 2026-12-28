@@ -11,7 +11,7 @@ import com.github.kr328.clash.service.ClashService
 import com.github.kr328.clash.service.TunService
 import com.github.kr328.clash.service.util.sendBroadcastSelf
 
-fun Context.startClashService(): Intent? {
+fun Context.startClashService(extras: android.os.Bundle? = null): Intent? {
     val startTun = UiStore(this).enableVpn
 
     if (startTun) {
@@ -19,9 +19,9 @@ fun Context.startClashService(): Intent? {
         if (vpnRequest != null)
             return vpnRequest
 
-        startForegroundServiceCompat(TunService::class.intent)
+        startForegroundServiceCompat(TunService::class.intent.apply { if (extras != null) putExtras(extras) })
     } else {
-        startForegroundServiceCompat(ClashService::class.intent)
+        startForegroundServiceCompat(ClashService::class.intent.apply { if (extras != null) putExtras(extras) })
     }
 
     return null
