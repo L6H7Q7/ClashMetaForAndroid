@@ -319,6 +319,35 @@ func proxyNamesOf(group map[string]any) []any {
 	}
 }
 
+// nonProxyTargets never reach a proxy node, so rules pointing at them keep
+// their meaning after the preference is applied.
+var nonProxyTargets = map[string]bool{
+	"DIRECT":      true,
+	"REJECT":      true,
+	"REJECT-DROP": true,
+	"PASS":        true,
+	"PASS-RULE":   true,
+	"COMPATIBLE":  true,
+	"DNS":         true,
+}
+
+// retargetRule sends a proxy-targeting rule to the preferred route while keeping
+// its kind, payload and trailing params (for example no-resolve). Rules without
+// a proxy target stay untouched.
+func retargetRule(rule, preferred string) (string, bool) {
+	ruleType, payload, target, params := rulecommon.ParseRulePayload(rule, true)
+	if target == "" || target == preferred || nonProxyTargets[strings.ToUpper(target)] {
+		return rule, false
+	}
+	if ruleType == "MATCH" {
+		return "MATCH," + preferred, true
+	}
+	fields := make([]string, 0, len(params)+3)
+	fields = append(fields, ruleType, payload, preferred)
+	fields = append(fields, params...)
+	return strings.Join(fields, ","), true
+}
+
 func applyRegionPreference(cfg *config.RawConfig, regions []string) {
 	if len(regions) == 0 {
 		return
@@ -402,6 +431,15 @@ func applyRegionPreference(cfg *config.RawConfig, regions []string) {
 		}
 	} else {
 		cfg.ProxyGroup = append(cfg.ProxyGroup, added...)
+	}
+
+	// Every rule that sends traffic to a proxy must go through the preferred
+	// route; otherwise groups such as an airport's auto-select group can pick a
+	// node outside the chosen region after the core re-evaluates them.
+	for index, rule := range cfg.Rule {
+		if next, changed := retargetRule(rule, preferred); changed {
+			cfg.Rule[index] = next
+		}
 	}
 }
 

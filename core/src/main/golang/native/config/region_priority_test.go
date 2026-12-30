@@ -66,6 +66,43 @@ func TestRegionPreferenceRouting(t *testing.T) {
 	}
 }
 
+func TestRegionPreferenceRetargetsProxyRules(t *testing.T) {
+	const (
+		japan    = "Test·日本|Fast"
+		original = "原订阅策略"
+	)
+	raw := config.DefaultRawConfig()
+	raw.Proxy = []map[string]any{{"type": "direct", "name": japan}}
+	raw.ProxyGroup = []map[string]any{
+		{"type": "select", "name": original, "proxies": []string{"DIRECT", japan}},
+	}
+	raw.Rule = []string{
+		"DOMAIN-KEYWORD,google," + original,
+		"IP-CIDR,91.108.4.0/22," + original + ",no-resolve",
+		"DOMAIN,internal.example,DIRECT",
+		"DOMAIN,ads.example,REJECT",
+		"AND,((DOMAIN,a.example),(NETWORK,UDP))," + original,
+		"MATCH," + original,
+	}
+
+	applyRegionPreference(raw, []string{"日本"})
+
+	want := []string{
+		"DOMAIN-KEYWORD,google," + regionPreferredGroupName,
+		"IP-CIDR,91.108.4.0/22," + regionPreferredGroupName + ",no-resolve",
+		"DOMAIN,internal.example,DIRECT",
+		"DOMAIN,ads.example,REJECT",
+		"AND,((DOMAIN,a.example),(NETWORK,UDP))," + regionPreferredGroupName,
+		"MATCH," + regionPreferredGroupName,
+	}
+	if !reflect.DeepEqual(raw.Rule, want) {
+		t.Fatalf("unexpected routing rules: %v", raw.Rule)
+	}
+	if _, err := Parse(raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRegionPreferenceWithoutMatchingNodes(t *testing.T) {
 	raw := config.DefaultRawConfig()
 	raw.Proxy = []map[string]any{{"type": "direct", "name": "Test·德国|Fast"}}
